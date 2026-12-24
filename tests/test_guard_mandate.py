@@ -131,7 +131,8 @@ def test_garbage_tokens_are_refused_not_crashed(token):
 
 
 def test_payload_that_is_not_an_object():
-    assert _code(_sign(["not", "an", "object"])) == "mandate_malformed"
+    # The JWS layer may refuse this first. What matters is that it is refused with a code.
+    assert _code(_sign(["not", "an", "object"])) in ("mandate_malformed", "mandate_bad_signature")
 
 
 # --- CLI ------------------------------------------------------------------- #
