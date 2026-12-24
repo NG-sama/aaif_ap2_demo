@@ -11,7 +11,7 @@ dist/
 # --- Virtualenv / uv ---
 .venv/
 venv/
-.env
+.env*
 
 # --- Test / type / lint caches ---
 .pytest_cache/
@@ -41,3 +41,8 @@ Thumbs.db
 .entire/
 .plan/
 CLAUDE.local.md
+scratch/
+.ipynb_checkpoints/
+
+# --- Private build log (docs/DECISIONS.md is the public record) ---
+BUILDREP*
