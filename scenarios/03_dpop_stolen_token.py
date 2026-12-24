@@ -9,7 +9,6 @@ thumbprint against the token's ``cnf.jkt`` and rejects: possession not proven.
 from __future__ import annotations
 
 import anyio
-
 from _harness import Reporter, Server, settings_for
 
 from aaif_ap2_demo.client_auth import DPoPAuth, obtain_token

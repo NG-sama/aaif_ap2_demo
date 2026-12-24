@@ -9,7 +9,14 @@ ISS = "https://as.example"
 
 
 def _mint(**over):
-    args = dict(jkt="JKT123", client_id="agent-1", scope="payments:read", audience=AUD, issuer=ISS, ttl_seconds=30)
+    args = {
+        "jkt": "JKT123",
+        "client_id": "agent-1",
+        "scope": "payments:read",
+        "audience": AUD,
+        "issuer": ISS,
+        "ttl_seconds": 30,
+    }
     args.update(over)
     return tokens.mint_access_token(**args)
 
@@ -35,7 +42,7 @@ def test_expired_token_rejected():
 
 
 def test_tampered_signature_rejected():
-    head, payload, _sig = _mint().split(".")
+    head, _payload, _sig = _mint().split(".")
     forged = crypto.b64u_encode(b'{"iss":"x","aud":"' + AUD.encode() + b'","exp":9999999999,"cnf":{"jkt":"evil"}}')
     with pytest.raises(tokens.TokenError):
         tokens.verify_access_token(f"{head}.{forged}.{_sig}", audience=AUD)

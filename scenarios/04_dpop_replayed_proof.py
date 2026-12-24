@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import anyio
 import httpx2
-
 from _harness import Reporter, Server, settings_for
 
 from aaif_ap2_demo import dpop

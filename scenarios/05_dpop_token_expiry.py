@@ -8,10 +8,7 @@ seconds -- contrast scenario 1, where the static key had no expiry at all.
 
 from __future__ import annotations
 
-import time
-
 import anyio
-
 from _harness import Reporter, Server, settings_for
 
 from aaif_ap2_demo.client_auth import DPoPAuth, obtain_token
@@ -38,7 +35,7 @@ async def _body(port: int, rep: Reporter) -> None:
 
     wait = TTL + 2
     rep.step(f"sleeping {wait}s so the token is unambiguously expired")
-    time.sleep(wait)
+    await anyio.sleep(wait)
 
     got = "no rejection (BAD)"
     passed = False

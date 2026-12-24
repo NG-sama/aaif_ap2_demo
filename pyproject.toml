@@ -19,11 +19,20 @@ dpop-demo = "aaif_ap2_demo.cli:main"
 [dependency-groups]
 dev = [
     "pytest>=8",
+    "ruff>=0.17.8",
 ]
 
 [build-system]
 requires = ["uv_build>=0.11.1,<0.12.0"]
 build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+# Ruff's default rules, plus import sorting and pyupgrade.
+extend-select = ["I", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

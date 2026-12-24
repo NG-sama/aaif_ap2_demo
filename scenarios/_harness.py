@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
+from typing import Self
 
 import httpx2
 
@@ -37,7 +38,7 @@ class Server:
     def base_url(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
-    def __enter__(self) -> "Server":
+    def __enter__(self) -> Self:
         environ = {
             **os.environ,
             "DPOP_MODE": self.mode,
@@ -58,7 +59,7 @@ class Server:
             try:
                 httpx2.get(f"{self.base_url}/", timeout=1)
                 return self
-            except Exception:
+            except Exception:  # noqa: BLE001 - any failure means not ready yet; retry
                 time.sleep(0.15)
         self.__exit__(None, None, None)
         raise RuntimeError("server did not come up")
