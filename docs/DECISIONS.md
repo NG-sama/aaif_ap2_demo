@@ -234,10 +234,40 @@ payment rolls back and the agent gets `audit_unavailable`.
 - File locks use `fcntl`, so the `dpop-demo` command now needs Linux or macOS, and a local disk.
 - No rotation. A new server key needs a new file.
 
+## 11. Measure the guard, and publish what it misses
+
+**Decision.** `evals/` runs scripted attacks and wanted purchases through the real
+server app. `pytest` compares every case with its recorded verdict, money moved and
+reason codes. `results.md` is written by the runner, and a test fails if it is out of date.
+
+**Why.**
+
+- A guard that refuses everything stops every attack. So half of the cases are purchases
+  the user wants, several of them close to a limit.
+- Cases are judged by the money that moved, not by the refusal text. A server fault is an
+  error, so a broken server cannot look like a strong guard.
+- Every attack also runs with the guard off. That shows the attack is real. Double payment
+  and negative prices are the exceptions, because the server refuses them in both modes.
+- Seven attacks get through, and stay in the set. One is easy to overlook: the approval
+  threshold looks at one payment at a time, so four payments of 15.00 pass a threshold of
+  20.00 without a person. Only the budget limits that.
+- No model is involved, so a result can be repeated and needs no API key. What a model
+  can be talked into is a different question.
+
+**Trade-off.**
+
+- I wrote the guard, the attacks and the purchases. The set shows known behaviour and
+  catches regressions. It cannot find what I did not think of.
+- The amounts are invented, so the threshold table shows a shape and not a best value.
+- The threshold sweep and the latency are not checked in CI. The sweep takes about two
+  minutes, and times differ between machines.
+- `pytest` takes about 45 seconds longer.
+
 ## What would have to change for production
 
 - Send signed heads of the audit log to a store that the server cannot change.
 
+- Apply the approval threshold to spending over a period, not only to one payment.
 - Move the replay cache and nonces to a store shared by all nodes.
 - Authenticate clients at `/token`. Today any key holder can request any scope.
 - Add TLS, and keep private keys out of plain files on disk.

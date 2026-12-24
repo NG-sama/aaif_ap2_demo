@@ -56,6 +56,9 @@ talked into a payment. This applies when `GUARD_ENABLED=1`.
 | pay while the log cannot be written | `audit_unavailable`; the line must be on disk before the payment commits |
 | edit, remove, move or add a log line afterwards | `audit verify` names the first bad line. A cut at the end needs a saved head |
 
+[`evals/results.md`](../evals/results.md) measures these attempts, and lists attacks that
+still work.
+
 ## Mapping to AP2 (Google's Agent Payments Protocol)
 
 The note frames AP2's **Mandates** as "the same idea one layer up": a signed,
@@ -88,6 +91,8 @@ Okta Agent SSO, and the MCP identity roadmap all build on.
   on another host shows both for the lines before it.
 - An approval is only as good as the reading. A person can still be persuaded by an
   honest-looking cart, and `approvals approve --yes` skips the question.
+- The approval threshold looks at one payment at a time. Several payments below it need
+  no person, and only the total budget limits them.
 - The agent states item prices, so the guard limits how much is paid, not whether
   the price is fair.
 - PEM keys on disk in `.dev-keys/`; compromise of the client host = compromise
