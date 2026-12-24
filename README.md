@@ -74,8 +74,11 @@ src/aaif_ap2_demo/
   cli.py             `dpop-demo serve | call | list-tools`
 scenarios/           the five scripts + run_all.py + _harness.py
 tests/               pytest
-docs/                architecture.md · dpop-vs-bearer.md · threat-model.md · references.md
+docs/                DECISIONS.md · architecture.md · dpop-vs-bearer.md · threat-model.md · references.md
 ```
+
+For why it is built this way, and what each choice cost, see
+[`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 ## Environment knobs
 
