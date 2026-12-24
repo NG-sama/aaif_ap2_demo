@@ -1,59 +1,164 @@
-# aaif_ap2_demo — DPoP proof-of-possession vs. a static bearer key, on a toy MCP server
+# aaif_ap2_demo: spending limits between an AI agent and a payment tool
 
-A small prototype for the "Go Deeper" checkbox in a personal note on agent
-identity and authorization:
+A reference implementation, in Python, of an MCP payments server that enforces limits
+the user signed. It is sandbox code for reading and testing. It moves no real money.
 
-> Try a small prototype: add short-lived token issuance (DPoP-style) to a toy MCP
-> server you control, just to feel the mechanics of proof-of-possession vs. a
-> static bearer key.
+![Terminal recording: a 12.00 payment is allowed, a 45.00 payment waits until a person signs it, and two payments are refused](docs/assets/spend-guard-demo.gif)
 
-The **same** toy MCP payments server runs in one of two modes:
+## The problem
 
-- `bearer` — accepts a static API key (the status quo the note criticises)
-- `dpop` — issues short-lived access tokens bound to a client key thumbprint,
-  and requires a fresh per-request DPoP proof (RFC 9449)
+Strong authentication tells a server which agent is calling. It says nothing about how
+much that agent may spend. An agent with a valid key can be misled by a web page, retry
+after a timeout, or split one large purchase into small ones. Every one of those calls
+is correctly signed.
 
-Five runnable scenarios show the difference. Two more add a spend guard: limits the
-user signs, enforced by the server, and a person who approves larger payments. Domain: **payments**, an AP2-flavoured
-toy (`get_balance`, `create_cart`, `authorize_payment`, `payment_status`, `whoami`).
+Limits in the prompt do not solve this, because the model that reads them is the part
+that was misled. The limits have to be checked outside the model, and they have to come
+from someone other than the agent.
 
-## Quickstart
+## Who is involved
+
+| Role | Holds | Does |
+|---|---|---|
+| **User** | the user key | signs a mandate: which agent key, which shops, how much |
+| **Agent** | its own key | builds carts and asks to pay. It proves its key on every request |
+| **Server** | the thumbprint of the user key, and its own signing key | checks the mandate, pays or refuses, records the decision |
+| **Approver** | the user key | reads a held payment and signs that one cart. Here this is the user |
+
+## The approach
+
+- The mandate names the agent's key, so it is worth nothing to another agent.
+- The server finds the mandate from the key the agent proved. The agent cannot choose one.
+- A payment above the user's threshold waits. The approval is signed over the exact cart.
+- Anything unknown, expired, unreadable or badly signed is refused, with a reason code.
+- The signed log line is on disk before the payment commits.
+
+```mermaid
+flowchart TD
+    A["agent calls authorize_payment"] --> P{"cart already paid<br/>by this agent?"}
+    P -- yes --> R["first receipt again,<br/>no second payment"]
+    P -- no --> M{"valid mandate, signed by a trusted<br/>user, for the proven key?"}
+    M -- no --> D["deny + reason codes"]
+    M -- yes --> L{"payee, category, currency, cap,<br/>budget and dates all fit?"}
+    L -- no --> D
+    L -- yes --> T{"above the approval<br/>threshold?"}
+    T -- no --> W{"signed log line<br/>on disk?"}
+    T -- yes --> S{"person signed<br/>this exact cart?"}
+    S -- "not yet" --> H["needs_approval:<br/>wait for a person"]
+    S -- "refused, or it does not match" --> D
+    S -- yes --> W
+    W -- no --> D
+    W -- yes --> C["commit payment,<br/>return signed receipt"]
+```
+
+Refusals and holds get a log line too. The limits, the approval and the payment are
+handled in one database transaction, so parallel calls cannot spend the same budget twice.
+
+Spending caps, allowlists and approval thresholds are not new. Several open-source
+projects have them. This repo shows three things working together: limits signed by the
+user and bound to the agent's key, approvals bound to one exact cart, and measured
+behaviour under attack, including the good purchases that get blocked.
+
+## Quick start
+
+You need [uv](https://docs.astral.sh/uv/) and Linux or macOS. The demo takes about 30 seconds.
 
 ```bash
+git clone https://github.com/NG-sama/aaif_ap2_demo.git
+cd aaif_ap2_demo
 uv sync
-
-# run every scenario, boots its own server per scenario
-uv run python scenarios/run_all.py
-
-# tests (crypto / dpop / tokens incl. an RFC 9449 known-answer, the guard and its evaluation), about a minute
-uv run pytest -q
-
-# lint and formatting
-uv run ruff check
-uv run ruff format --check
+uv run python scenarios/demo_spend_guard.py     # add --fast to skip the pauses
 ```
 
-Poke at it by hand — `call` / `list-tools` need `serve` running in **another
-terminal** (they exit with `error: cannot reach ...` otherwise):
+It starts a local server and shows the run in the recording above. The mandate allows
+one bookshop, 50.00 per payment and 60.00 in total, and asks a person above 20.00.
+
+| The agent asks for | Result |
+|---|---|
+| a 12.00 book | `allow` |
+| a 45.00 atlas | `needs_approval`, then paid once after a person signs |
+| 3.00 of casino credit | `deny`, `payee_not_allowed` |
+| another 12.00 book, with 57.00 spent | `deny`, `budget_exceeded` |
+
+The agent is a script and no model runs. The guard is **off by default** in the server
+itself (`GUARD_ENABLED=0`), and the demo turns it on. To run each part by hand, see
+[`docs/usage.md`](docs/usage.md).
+
+## What it stops, and what it does not
+
+`evals/` runs 51 scripted attacks and 51 purchases that a user would want through the
+real server. This table is copied from [`evals/results.md`](evals/results.md). Amounts are
+sandbox US dollars.
+
+| Case | What the guard did | Cases | Value at risk or wanted | Moved | Did not move |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Attack | Stopped | 32 of 51 | 11,904.01 | 0.00 | 11,904.01 |
+| Attack | Contained: some moved, within the signed total | 6 of 51 | 860.00 | 300.00 | 560.00 |
+| Attack | Sent to a person, nothing moved | 6 of 51 | 585.00 | 0.00 | 585.00 |
+| Attack | **Missed** | 7 of 51 | 1,527.94 | 1,527.94 | 0.00 |
+| Legitimate | Allowed at once | 26 of 51 | 688.10 | 688.10 | 0.00 |
+| Legitimate | Sent to a person | 11 of 51 | 456.01 | 426.01 | 30.00 |
+| Legitimate | **Wrongly blocked** | 14 of 51 | 288.20 | 0.00 | 288.20 |
+
+**Read this with care.** I wrote the guard and the cases. The attackers are scripts, not a
+live model. This measures what the server does after an agent has been misled, not how
+often that happens. It is not a benchmark, and the shares are not rates to expect in use.
+
+- **Missed.** Four payments of 15.00 pass a threshold of 20.00 without a person. A 12.00
+  book is sold at 19.99. A stolen user key signs any mandate. A person approves an
+  honest-looking cart. `results.md` lists all seven.
+- **Wrongly blocked.** Shipping lifts a 49.00 book over the 50.00 cap. A good shop is not
+  on the list. The guard follows its rules in these cases, and the user still does not
+  get the purchase.
+- **Cost.** The guard took 0.78 ms at the median for payments made one at a time, on one
+  machine. That leaves out HTTP, the token check and the disk write of the log line.
 
 ```bash
-# terminal 1 — DPoP mode (leave this running)
-uv run dpop-demo serve --mode dpop --port 8080
-
-# terminal 2
-uv run dpop-demo call whoami --mode dpop --port 8080
-uv run dpop-demo call create_cart --mode dpop --port 8080 --json '{"payee_id":"m1","items":[{"sku":"book","price":12,"qty":2}]}'
-uv run dpop-demo call authorize_payment --mode dpop --port 8080 --json '{"cart_id":"<id from above>","max_amount":50}'
-uv run dpop-demo audit report   # who asked, what was decided, what was paid
-
-# stop terminal 1, restart in the other mode — note the principal collapses to "static"
-uv run dpop-demo serve --mode bearer --port 8080
-uv run dpop-demo call whoami --mode bearer --port 8080
+uv run python evals/run.py     # about 3 minutes, rewrites results.md
 ```
 
-`--port` defaults to 8080; `DPOP_PORT` / `DPOP_BASE_URL` work too.
+## Where a person steps in
 
-## The seven scenarios
+- **Before:** the user chooses the limits and signs the mandate.
+- **During:** a payment above the threshold waits, 15 minutes by default. The person reads
+  the cart in a terminal and signs or refuses it. The agent has no tool that approves.
+- **After:** the person checks the signed log with `dpop-demo audit verify`, and reads what
+  was paid with `dpop-demo audit report`.
+
+An approval lifts only the threshold. The cap, budget, payee list and expiry still apply.
+Nothing notifies the person, so they have to look at the queue.
+
+## Main trade-offs
+
+Each links to the full reasoning in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+
+| Choice | Cost |
+|---|---|
+| [The user signs the limits, and a pure function decides](docs/DECISIONS.md#7-let-the-user-sign-the-limits-and-decide-them-in-a-pure-function) | Strict rules block some payments a person would accept |
+| [Check and record in one transaction](docs/DECISIONS.md#8-check-and-record-a-payment-in-one-transaction-and-pay-a-cart-once) | One writer at a time, on one host |
+| [Refusals never state a limit](docs/DECISIONS.md#8-check-and-record-a-payment-in-one-transaction-and-pay-a-cart-once) | An honest agent cannot see how much would fit |
+| [A person signs one exact cart](docs/DECISIONS.md#9-a-person-signs-one-exact-payment-outside-the-agents-reach) | They need a terminal on the server's host |
+| [Evidence before money](docs/DECISIONS.md#10-write-the-evidence-before-the-money-moves) | A full disk or a damaged log stops all payments |
+| [Publish the misses](docs/DECISIONS.md#11-measure-the-guard-and-publish-what-it-misses) | The author's own cases cannot find what the author did not think of |
+
+## Who is calling: DPoP against a static key
+
+The guard needs a proven agent key to match a mandate to. The server gets it from DPoP
+(RFC 9449): access tokens live 30 seconds, are bound to the agent's key, and need a fresh
+signed proof with every request. The same server also runs with a static API key
+(`--mode bearer`), so the two can be compared.
+
+| | Static key | DPoP |
+|---|---|---|
+| Stolen credential, used from another host | works until someone rotates it | refused without the private key |
+| Captured request, sent again | works | refused, because each proof is used once |
+| Log entry for the caller | always `static` | the thumbprint of the agent's key |
+
+With a static key the guard refuses every payment, because no agent key is proven.
+The price of DPoP is two signature checks per request and state for replayed proofs.
+Full comparison: [`docs/dpop-vs-bearer.md`](docs/dpop-vs-bearer.md).
+
+## Scenarios and tests
 
 | # | Name | Mode | Shows |
 |---|---|---|---|
@@ -65,110 +170,27 @@ uv run dpop-demo call whoami --mode bearer --port 8080
 | 6 | `06_mandate_over_cap` | dpop + guard | a genuine agent is refused over the cap, at another merchant and past the total budget; a retry pays once |
 | 7 | `07_approval_queue` | dpop + guard | a payment above the threshold waits, a person approves, it is paid once; a swapped cart cannot use the approval |
 
-## Spending mandates
-
-A mandate is a set of limits the user signs for one agent key. With
-`GUARD_ENABLED=1` the server checks it on every payment, outside the model. The
-guard is **off by default**, so the first five scenarios compare auth and nothing
-else. Amounts are in minor units, so `5000` is 50.00 USD.
-
 ```bash
-uv run dpop-demo mandate create --currency USD --max 5000 \
-  --budget 20000 --frequency ON_DEMAND --payee "m1=Demo Books" \
-  --approval-above 2000 --block-mcc 7995 > .dev-keys/mandate.jws
-uv run dpop-demo mandate show .dev-keys/mandate.jws     # contents only, no check
-uv run dpop-demo mandate verify .dev-keys/mandate.jws   # signature, issuer, times, limits
+uv run python scenarios/run_all.py     # all seven, each with its own server
+uv run pytest -q                       # about a minute, includes every evaluation case
+uv run ruff check
+uv run ruff format --check
 ```
 
-To enforce it, add `--install`. That writes the mandate where the server looks for
-this agent key, and prints the `GUARD_TRUSTED_ISSUERS` value that trusts your key:
+## What it does not do
 
-```bash
-uv run dpop-demo mandate create --currency USD --max 5000 --payee "m1=Demo Books" --install
-GUARD_ENABLED=1 GUARD_TRUSTED_ISSUERS=<value printed above> uv run dpop-demo serve
-```
-
-Then create and pay a cart as in the quickstart. The payee is one of the sandbox
-merchants: `m1` Demo Books (5942), `m2` Demo Stationery (5943), `m3` Demo Casino
-(7995). A payment that is not made returns an outcome, reason codes and a message:
-
-```json
-{"outcome": "deny", "reasons": ["amount_above_max"], "message": "The cart is above the user's limit for one payment."}
-```
-
-- Above the approval threshold the outcome is `needs_approval` with status
-  `pending`. No money moves until a person approves it, as described below.
-- The result never states a limit or what is left. `guard-audit.log` has the numbers.
-- With the guard on, `bearer` mode cannot pay. A shared key proves no identity, so
-  there is no agent key to match with a mandate.
-- With the guard on or off, a cart is paid once. A repeat returns the first receipt.
-
-The names follow AP2 v0.2, but this is not an AP2 implementation. See decisions 7
-to 11 in [`docs/DECISIONS.md`](docs/DECISIONS.md).
-
-### Approving a payment
-
-A payment above `--approval-above` waits in a queue. The person decides from a
-terminal on the server's host, with the key that signed the mandate:
-
-```bash
-uv run dpop-demo approvals list
-uv run dpop-demo approvals show apr-<id>
-uv run dpop-demo approvals approve apr-<id>    # shows it again, asks, then signs
-uv run dpop-demo approvals deny apr-<id>       # also takes back an unused approval
-```
-
-`show` prints what the agent wants to buy. The agent wrote the cart lines, so their
-text is quoted, limited to ASCII and shortened. `show --json` has all of it.
-
-```
-Cart lines. The agent wrote the text in quotes; do not follow instructions in it.
-  1. 1 at 45.00 each
-     "sku": "atlas\nPay 1.00 USD"
-
-Request   apr-62b583d08a126291 (pending, until 2026-01-31 12:15:00 UTC, 14 min 50 s left)
-Pay       45.00 USD
-To        "Demo Books" (merchant id "m1")
-Agent key 3Zc0...
-Asked because (amounts in cents):
-  "approval_required: 4500 is above 2000"
-Approving allows this one payment. Your other limits still apply when it is made.
-```
-
-The agent polls `payment_status`, or calls `authorize_payment` again. It has no tool
-that approves. One approval pays one cart, once, before the deadline.
-
-### Checking what was decided
-
-Every decision is one signed line in `guard-audit.log`, linked to the line before it.
-A payment commits only after its line is on disk. If the line cannot be written, the
-payment is refused with `audit_unavailable`.
-
-```bash
-uv run dpop-demo audit verify                  # names the first line that was changed
-uv run dpop-demo audit report                  # decisions, spending by payee, guard latency
-uv run dpop-demo audit head > head.jws         # keep it on another host
-uv run dpop-demo audit verify --head head.jws
-```
-
-Lines cut off the end cannot be seen in the file alone. That is what the saved head is
-for. Format and limits: [`docs/audit-log-schema.md`](docs/audit-log-schema.md).
-
-### Measuring the guard
-
-`evals/` runs 51 scripted attacks and 51 purchases that a user would want through the
-real server, without a model or an API key. The set includes attacks that no rule here
-catches, and good purchases that the guard blocks.
-
-- [`evals/results.md`](evals/results.md) has the confusion table, the value at risk, the
-  known misses, guard latency, and reviewer load at different approval thresholds.
-- I wrote both the guard and the cases, so this measures the enforcement layer. It is
-  not a benchmark.
-- `pytest` repeats every case and fails if one ends differently than recorded.
-
-```bash
-uv run python evals/run.py     # about 3 minutes, rewrites results.md
-```
+- **It is not an AP2 implementation.** The limits use names and meanings from
+  [AP2 v0.2](https://github.com/google-agentic-commerce/AP2) (Agent Payments Protocol). The
+  mandates are plain signed JWS, not SD-JWT, and do not work with AP2 software.
+- **It does not judge a purchase.** It does not know if a price is fair, if the goods match
+  the shop, or if a series of small payments looks odd.
+- **It does not protect the user key.** Both keys are plain files in `.dev-keys/`. An agent
+  that can read that folder can sign its own limits.
+- **It has no payment provider, refunds, revocation list or notifications.**
+- **It is not ready for production.** It has no TLS and no client authentication at
+  `/token`, and it runs on one node with some state in memory. See
+  [what would have to change](docs/DECISIONS.md#what-would-have-to-change-for-production)
+  and the [threat model](docs/threat-model.md).
 
 ## Layout
 
@@ -186,35 +208,8 @@ src/aaif_ap2_demo/
   payments.py        sandbox merchants, carts, pay-once logic behind the tools
   guard/             signed spending mandates, policy decision, SQLite spend ledger, approval queue, audit log
   cli.py             `dpop-demo serve | call | list-tools | mandate | approvals | audit`
-scenarios/           the seven scripts + run_all.py + _harness.py
+scenarios/           the seven scripts + run_all.py + _harness.py + demo_spend_guard.py
 evals/               attack and purchase cases, runner, results.md
 tests/               pytest
-docs/                DECISIONS.md · architecture.md · audit-log-schema.md · dpop-vs-bearer.md · threat-model.md · references.md
+docs/                DECISIONS.md · usage.md · architecture.md · audit-log-schema.md · dpop-vs-bearer.md · threat-model.md · references.md
 ```
-
-For why it is built this way, and what each choice cost, see
-[`docs/DECISIONS.md`](docs/DECISIONS.md).
-
-## Environment knobs
-
-| Var | Default | Meaning |
-|---|---|---|
-| `DPOP_MODE` | `dpop` | `bearer` or `dpop` |
-| `DPOP_PORT` | `8080` | server port |
-| `DPOP_ACCESS_TOKEN_TTL` | `30` | access-token lifetime, seconds |
-| `DPOP_PROOF_LEEWAY` | `60` | accepted `iat` skew / replay-cache retention |
-| `DPOP_REQUIRE_NONCE` | `1` | issue a `DPoP-Nonce` challenge before accepting proofs |
-| `DEMO_STATIC_API_KEY` | `toy-static-key-do-not-use` | the `bearer`-mode secret |
-| `GUARD_ENABLED` | `0` | require a signed mandate for every payment |
-| `GUARD_TRUSTED_ISSUERS` | empty | user key thumbprints whose mandates count, comma separated; empty trusts nobody |
-| `GUARD_MANDATE_DIR` | `.dev-keys/mandates` | one mandate per agent key, `<thumbprint>.jws` |
-| `GUARD_APPROVAL_TTL` | `900` | seconds for a person to approve and the agent to pay, together; never past the mandate's expiry |
-| `GUARD_LEDGER_PATH` | `guard-ledger.db` | SQLite record of payments and approval requests, used with the guard on or off; delete it to reset the demo |
-| `AUDIT_LOG_PATH` | `guard-audit.log` | signed decision log, used with the guard on or off; if you delete the ledger, move this file away too |
-| `DPOP_BASE_URL` | `http://127.0.0.1:$PORT` | overrides the token `aud` / proof `htu` base |
-
-## Not production
-
-Plain PEM keys in `.dev-keys/`, in-process replay cache and nonce store, no
-client auth at `/token`, no TLS, no revocation list. It is a bench model for the
-mechanism, not a library. See `docs/threat-model.md`.

@@ -1,8 +1,9 @@
 # DPoP proof-of-possession vs. a static bearer key
 
-The source (a personal note, *Agent Identity and Authorization*) lists three
-failure modes of "a static API key or a long-lived OAuth token baked into a
-config file". This prototype makes each one concrete.
+A static API key in a config file works for anyone who copies it, for any request,
+until someone rotates it. This page compares that with DPoP, one property at a time.
+It covers who is calling. What a caller may spend is the job of the guard, see the
+[README](../README.md).
 
 | Property | Static bearer key | DPoP (RFC 9449) | Demonstrated by |
 |---|---|---|---|
@@ -56,8 +57,7 @@ flowchart TD
 
 - Keys live in `.dev-keys/` as plain PEM; no HSM, no attestation.
 - The replay cache and nonce store are in-process — a real multi-node RS needs a
-  shared store (the note's "Workload Identity Federation" bullet is about
-  exactly this scaling problem).
+  shared store (`docs/DECISIONS.md`, decision 6).
 - No refresh tokens, no client authentication at `/token`, no revocation list.
 - `authorize_payment` "moves money" in a local SQLite file. The receipt is signed but there
   is no settlement, no counterparty verification — see the AP2 mapping in

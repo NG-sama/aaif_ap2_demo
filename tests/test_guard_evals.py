@@ -59,6 +59,14 @@ def test_the_published_results_are_from_this_code(data):
     assert published == current, "run `uv run python evals/run.py` and commit results.md"
 
 
+def test_the_table_in_the_readme_is_the_published_one():
+    def table(text: str) -> str:
+        return text[text.index("| Case | What the guard did") :].partition("\n\n")[0]
+
+    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+    assert table(readme) == table(run.RESULTS_PATH.read_text(encoding="utf-8"))
+
+
 def test_the_case_file_is_balanced_and_well_formed():
     assert len(set(ids(CASES))) == len(CASES)
     assert len(CASES) - len(ATTACKS) >= len(ATTACKS)

@@ -1,7 +1,7 @@
 [project]
 name = "aaif-ap2-demo"
 version = "0.1.0"
-description = "Toy MCP payments server contrasting DPoP-style proof-of-possession with a static bearer key"
+description = "Reference MCP payments server: user-signed spending limits for agents, on DPoP proof-of-possession"
 readme = "README.md"
 authors = [
     { name = "NG-sama", email = "30478691+NG-sama@users.noreply.github.com" }

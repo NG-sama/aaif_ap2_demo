@@ -125,8 +125,9 @@ The MCP server never re-does auth. The middleware resolves a principal and
 passes it down as a request header; `server.py::_principal_from_ctx` reads it
 via `ctx.headers` (mcp exposes the underlying Starlette request headers to
 tools). `whoami` echoes it; `authorize_payment` embeds `jkt` in the signed
-receipt, which is the "provable attribution" the source note asks for.
+receipt, so a payment can be traced to the key that asked for it. With the guard on, the
+same `jkt` selects the mandate.
 
 See [`dpop-vs-bearer.md`](./dpop-vs-bearer.md) for the property-by-property
 comparison and [`threat-model.md`](./threat-model.md) for how the
-scenarios map to MCP-T1 and to AP2's Mandate model.
+scenarios map to MCP-T1 and to AP2's mandates. For the commands, see [`usage.md`](./usage.md).
