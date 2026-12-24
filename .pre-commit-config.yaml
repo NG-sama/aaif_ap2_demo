@@ -1,0 +1,65 @@
+# Local checks: the fast ones run on commit, the CI set runs before a push.
+# Set up once per clone: uvx pre-commit install
+# Revisions are commit SHAs. Update them with: uvx pre-commit autoupdate --freeze
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
+    hooks:
+      - id: check-added-large-files
+      - id: check-merge-conflict
+      - id: check-toml
+      - id: check-yaml
+        args: [--allow-multiple-documents] # pnpm lockfiles can hold two
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: 914e7df21a07ef503a81201c76d2b11c789d3fca # frozen: v1.7.12
+    hooks:
+      - id: actionlint
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen: v8.30.1
+    hooks:
+      - id: gitleaks
+      # Before a push, scan every commit that goes out, not only the last one.
+      - id: gitleaks
+        alias: gitleaks-push
+        name: gitleaks (commits to push)
+        entry: >-
+          bash -c 'gitleaks git . --no-banner --redact
+          --log-opts="${PRE_COMMIT_FROM_REF:-origin/HEAD}..${PRE_COMMIT_TO_REF:-HEAD}"'
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+  - repo: local
+    hooks:
+      # Same rule as hygiene.yml. Keep "exclude" equal to its "allow" input.
+      - id: working-files
+        name: no committed working files
+        language: fail
+        entry: Working files do not belong in this repo.
+        files: >-
+          (?x)(^|/)(\.claude|\.entire|\.lavish|scratch|tmp|transcripts)/
+          |(^|/)BUILDREP\.md$|(^|/)\.env(?!\.example$)[^/]*$|\.jsonl$
+        stages: [pre-commit, pre-push]
+
+      - id: ruff
+        name: ruff
+        language: system
+        entry: bash -c 'uv run ruff check . && uv run ruff format --check .'
+        types_or: [python, pyi]
+        pass_filenames: false
+
+      # Same steps as python-ci.yml. Git sets GIT_* in a hook, which breaks tests that use git.
+      - id: python-ci
+        name: python-ci (lock, ruff, pytest)
+        language: system
+        entry: >-
+          env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE bash -c
+          'uv sync --locked && uv run ruff check . && uv run ruff format --check . && uv run pytest -q'
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
