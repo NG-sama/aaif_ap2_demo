@@ -41,7 +41,7 @@ class Server:
         return f"http://127.0.0.1:{self.port}"
 
     def __enter__(self) -> Self:
-        self._tmp = tempfile.TemporaryDirectory()  # each scenario starts with an empty ledger
+        self._tmp = tempfile.TemporaryDirectory()  # each scenario starts with an empty ledger and log
         environ = {
             **os.environ,
             "DPOP_MODE": self.mode,
@@ -50,6 +50,7 @@ class Server:
             "DPOP_BASE_URL": self.base_url,
             "GUARD_ENABLED": "0",
             "GUARD_LEDGER_PATH": os.path.join(self._tmp.name, "ledger.db"),
+            "AUDIT_LOG_PATH": os.path.join(self._tmp.name, "audit.log"),
             **self.env,
         }
         self._proc = subprocess.Popen(

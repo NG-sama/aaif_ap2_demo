@@ -51,6 +51,7 @@ class Settlement:
     receipt: dict[str, Any] | None = None  # set exactly when the cart is paid
     repeated: bool = False  # paid by an earlier call; no money moved now
     approval_id: str | None = None  # the request a person decides, or decided
+    mandate_id: str | None = None  # the mandate it was decided under
 
 
 class Ledger:
@@ -69,33 +70,39 @@ class Ledger:
         decide: Callable[[SpendState, int], Decision],
         make_receipt: Callable[[int, str | None], dict[str, Any]],
         resolve: Callable[[sqlite3.Connection, Decision, int], tuple[Decision, str | None]] | None = None,
+        record: Callable[[Settlement], Settlement] = lambda settlement: settlement,
     ) -> Settlement:
         """Decide and record one payment atomically. Only an ALLOW is recorded as paid.
 
         ``resolve`` consults the approval queue in the same transaction, so an
         approval is used up if and only if its payment is recorded. It is called only
         for NEEDS_APPROVAL, so an approval cannot lift a hard deny.
+
+        ``record`` writes the audit line just before COMMIT. If it raises, nothing is
+        paid. A crash after it leaves a line without a payment, never the reverse.
         """
         with closing(connect(self._path)) as db:
             # IMMEDIATE takes the write lock before the read. Closing without COMMIT rolls back.
             db.execute("BEGIN IMMEDIATE")
             if earlier := _earlier(db, payment.cart_id, payment.payer):
-                return earlier
+                return record(earlier)
             now = int(time.time())  # read after any wait for the lock
             decision = decide(_spend_state(db, payment.mandate_id), now)
             approval_id = None
             if decision.outcome is Outcome.NEEDS_APPROVAL and resolve is not None:
                 decision, approval_id = resolve(db, decision, now)
             if decision.outcome is not Outcome.ALLOW:
+                refused = record(Settlement(decision, approval_id=approval_id, mandate_id=payment.mandate_id))
                 db.execute("COMMIT")  # keeps a new approval request; no payment was written
-                return Settlement(decision, approval_id=approval_id)
+                return refused
             receipt = make_receipt(now, approval_id)
             db.execute(
                 "INSERT INTO payments VALUES (?, ?, ?, ?, ?, ?)",
                 (payment.cart_id, payment.payer, payment.mandate_id, payment.amount_minor, now, json.dumps(receipt)),
             )
+            paid = record(Settlement(decision, receipt, approval_id=approval_id, mandate_id=payment.mandate_id))
             db.execute("COMMIT")
-            return Settlement(decision, receipt, approval_id=approval_id)
+            return paid
 
     def earlier_settlement(self, cart_id: str, payer: str) -> Settlement | None:
         """The result of an earlier payment of this cart, or None if it is unpaid."""
@@ -105,6 +112,12 @@ class Ledger:
     def spend_state(self, mandate_id: str) -> SpendState:
         with closing(connect(self._path)) as db:
             return _spend_state(db, mandate_id)
+
+    def decision_ids(self) -> list[str | None]:
+        """The audit decision behind every payment. None if it was paid before there was an audit log."""
+        with closing(connect(self._path)) as db:
+            receipts = db.execute("SELECT receipt FROM payments ORDER BY rowid").fetchall()
+        return [json.loads(r)["receipt"].get("decision_id") for (r,) in receipts]
 
     def total_paid_minor(self) -> int:
         with closing(connect(self._path)) as db:
@@ -123,7 +136,15 @@ def _earlier(db: sqlite3.Connection, cart_id: str, payer: str) -> Settlement | N
         return None
     if row[0] != payer:  # do not hand one caller's receipt to another
         return Settlement(Decision(Outcome.DENY, (Reason("cart_already_paid", "paid by another caller"),)))
-    return Settlement(Decision(Outcome.ALLOW), json.loads(row[1]), repeated=True)
+    receipt = json.loads(row[1])
+    facts = receipt["receipt"]
+    return Settlement(
+        Decision(Outcome.ALLOW),
+        receipt,
+        repeated=True,
+        approval_id=facts.get("approval_id"),
+        mandate_id=facts.get("mandate_id"),
+    )
 
 
 def _spend_state(db: sqlite3.Connection, mandate_id: str | None) -> SpendState:

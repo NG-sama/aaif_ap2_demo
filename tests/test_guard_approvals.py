@@ -1,4 +1,3 @@
-import json
 import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -37,6 +36,7 @@ def settings(tmp_path):
         guard_mandate_dir=tmp_path / "mandates",
         guard_approval_ttl=600,
         ledger_path=tmp_path / "ledger.db",
+        audit_log_path=tmp_path / "audit.log",
     )
     settings.guard_mandate_dir.mkdir()
     install(settings)
@@ -64,7 +64,7 @@ def cart(desk, price=45, **item):
 
 
 def pay(desk, cart_id, key=AGENT):
-    return desk.authorize(principal(key), cart_id, 10**6)[0]
+    return desk.authorize(principal(key), cart_id, 10**6)
 
 
 def ask(desk, queue, **item):
@@ -158,9 +158,9 @@ def test_the_signature_is_checked_not_the_row(settings, desk, queue, column):
         "payee_id": stored["payee"]["id"],
     }[column]
     sql(settings, f"UPDATE approvals SET {column} = ?", new)
-    result, record = desk.authorize(principal(), cart_id, 10**6)
+    result = desk.authorize(principal(), cart_id, 10**6)
     assert result["reasons"] == ["approval_invalid"]
-    assert "signed facts" in json.dumps(record)
+    assert "signed facts" in settings.audit_log_path.read_text().splitlines()[-1]
 
 
 def test_another_agent_key_cannot_use_the_approval(settings, desk, queue):

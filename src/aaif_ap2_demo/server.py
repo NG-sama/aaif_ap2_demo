@@ -35,13 +35,12 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from . import crypto, dpop
-from .audit import append_event
 from .auth_middleware import AuthState, DpopAuthMiddleware, decode_principal
 from .config import (
-    DEV_KEYS_DIR,
     ERR_INVALID_DPOP_PROOF,
     ERR_USE_DPOP_NONCE,
     READ_SCOPE,
+    SERVER_KEY_PATH,
     WRITE_SCOPE,
     Settings,
     load_settings,
@@ -62,14 +61,8 @@ def _principal_from_ctx(ctx: Context) -> dict[str, Any]:
     return principal
 
 
-def _require_scope(principal: dict[str, Any], scope: str) -> None:
-    granted = set(str(principal.get("scope", "")).split())
-    if scope not in granted:
-        raise ToolAuthError(f"principal is missing required scope {scope!r}")
-
-
-def _receipt_signing_key() -> ec.EllipticCurvePrivateKey:
-    return crypto.load_or_create_private_key(DEV_KEYS_DIR / "rs_receipt_key.pem")
+def _server_key() -> ec.EllipticCurvePrivateKey:
+    return crypto.load_or_create_private_key(SERVER_KEY_PATH)
 
 
 # ------------------------------------------------------------------------- #
@@ -79,34 +72,39 @@ def build_mcp(settings: Settings) -> MCPServer:
         instructions="Toy payments tools for the DPoP vs. bearer prototype.",
     )
 
-    desk = PaymentDesk(settings, _receipt_signing_key)
+    desk = PaymentDesk(settings, _server_key)
     payees = ", ".join(f"{m['id']} ({m['name']})" for m in MERCHANTS.values())
+
+    def admit(ctx: Context, scope: str, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        """The caller, if its token covers this tool. A refusal is a decision too, so it is logged."""
+        principal = _principal_from_ctx(ctx)
+        if scope not in str(principal.get("scope", "")).split():
+            desk.record_call(tool, principal, arguments, {"outcome": "deny", "reasons": ["scope_missing"]})
+            raise ToolAuthError(f"principal is missing required scope {scope!r}")
+        return principal
 
     @mcp.tool(description="Return the balance of an account (needs payments:read).")
     def get_balance(account: str, ctx: Context) -> dict[str, Any]:
+        arguments = {"account": account}
         try:
-            principal = _principal_from_ctx(ctx)
-            _require_scope(principal, READ_SCOPE)
+            principal = admit(ctx, READ_SCOPE, "get_balance", arguments)
         except ToolAuthError as exc:
             return {"error": str(exc)}
         result = {"account": account, "balance": desk.balance(account), "currency": "USD"}
-        append_event(tool="get_balance", principal=principal, arguments={"account": account}, result=result)
-        return result
+        return desk.record_call("get_balance", principal, arguments, result)
 
     @mcp.tool(
         description="Freeze line items (price in dollars, whole qty) and a payee into a cart. "
         f"payee_id is one of: {payees}. Needs payments:read."
     )
     def create_cart(items: list[dict[str, Any]], ctx: Context, payee_id: str | None = None) -> dict[str, Any]:
+        arguments = {"items": items, "payee_id": payee_id}
         try:
-            principal = _principal_from_ctx(ctx)
-            _require_scope(principal, READ_SCOPE)
+            principal = admit(ctx, READ_SCOPE, "create_cart", arguments)
         except ToolAuthError as exc:
             return {"error": str(exc)}
         cart = desk.create_cart(items, payee_id)
-        arguments = {"items": items, "payee_id": payee_id}
-        append_event(tool="create_cart", principal=principal, arguments=arguments, result=cart)
-        return cart
+        return desk.record_call("create_cart", principal, arguments, cart)
 
     @mcp.tool(
         description="Pay a cart, up to max_amount dollars. Consequential: needs payments:write. "
@@ -115,29 +113,25 @@ def build_mcp(settings: Settings) -> MCPServer:
         "After needs_approval, a person decides outside this server: poll payment_status, or call this again."
     )
     def authorize_payment(cart_id: str, max_amount: float, ctx: Context) -> dict[str, Any]:
+        arguments = {"cart_id": cart_id, "max_amount": max_amount}
         try:
-            principal = _principal_from_ctx(ctx)
-            _require_scope(principal, WRITE_SCOPE)
+            principal = admit(ctx, WRITE_SCOPE, "authorize_payment", arguments)
         except ToolAuthError as exc:
             return {"error": str(exc)}
-        result, record = desk.authorize(principal, cart_id, max_amount)
-        arguments = {"cart_id": cart_id, "max_amount": max_amount}
-        append_event(tool="authorize_payment", principal=principal, arguments=arguments, result=record)
-        return result
+        return desk.authorize(principal, cart_id, max_amount)
 
     @mcp.tool(
         description="Where your payment of a cart stands: paid, pending, approved, denied, expired or "
         "not_requested. Changes nothing. Needs payments:read."
     )
     def payment_status(cart_id: str, ctx: Context) -> dict[str, Any]:
+        arguments = {"cart_id": cart_id}
         try:
-            principal = _principal_from_ctx(ctx)
-            _require_scope(principal, READ_SCOPE)
+            principal = admit(ctx, READ_SCOPE, "payment_status", arguments)
         except ToolAuthError as exc:
             return {"error": str(exc)}
         result = desk.status(principal, cart_id)
-        append_event(tool="payment_status", principal=principal, arguments={"cart_id": cart_id}, result=result)
-        return result
+        return desk.record_call("payment_status", principal, arguments, result)
 
     @mcp.tool(description="Echo the principal the server resolved for this call.")
     def whoami(ctx: Context) -> dict[str, Any]:
@@ -145,8 +139,7 @@ def build_mcp(settings: Settings) -> MCPServer:
             principal = _principal_from_ctx(ctx)
         except ToolAuthError as exc:
             return {"error": str(exc)}
-        append_event(tool="whoami", principal=principal, arguments={}, result=principal)
-        return principal
+        return desk.record_call("whoami", principal, {}, principal)
 
     return mcp
 

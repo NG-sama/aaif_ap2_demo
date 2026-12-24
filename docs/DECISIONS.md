@@ -195,7 +195,48 @@ once.
 - Carts are in memory, so a restart loses an approved cart that is not paid yet.
 - The statement is our own format, not an AP2 closed Payment Mandate.
 
+## 10. Write the evidence before the money moves
+
+**Decision.** Every decision is one line in a file. The server signs each line, and
+each holds the hash of the line before. For a payment the order is: decide, insert the
+payment, write the line and wait for the disk, then commit. If the line fails, the
+payment rolls back and the agent gets `audit_unavailable`.
+
+**Why.**
+
+- The log and the ledger are two files, so a crash can always fall between them. The
+  order picks which error is possible. This way there can be a line without a payment.
+  The other way there could be a payment without evidence.
+- An `allow` line therefore means "allowed", and the ledger says what was paid. The
+  receipt holds the `decision_id`, so `audit verify` compares the two in both directions.
+- The signature stops a rewritten line. The hash and number show a removed, moved or
+  added one.
+- Writers take a lock on the file, which orders threads and processes. A payment always
+  takes the ledger's lock first and the log's second, so two payments cannot block each
+  other for ever.
+- A crash can leave half a line. The next writer removes it and notes its length. It
+  refuses to continue after a complete line that is wrong, because good lines after a
+  bad one would hide the damage.
+- Lines hold a digest of the arguments, not the text. An agent could otherwise put
+  private data, or instructions for the next reader, into the log.
+
+**Trade-off.**
+
+- **A cut at the end is not visible in the file.** `audit head` gives a signed number
+  and hash to keep elsewhere. Nothing here sends it anywhere.
+- One damaged line or a full disk stops all payments until a person looks. I chose that
+  over paying without evidence.
+- A table in the ledger's database would remove the crash gap, because both writes would
+  be one transaction. A separate file can be copied, shipped and checked without the
+  ledger. It also does not vanish when the ledger is deleted.
+- Each line waits for the disk while the ledger is locked. In 300 writes on my machine
+  that took 2.9 ms at the median and 3.4 ms at p95.
+- File locks use `fcntl`, so the `dpop-demo` command now needs Linux or macOS, and a local disk.
+- No rotation. A new server key needs a new file.
+
 ## What would have to change for production
+
+- Send signed heads of the audit log to a store that the server cannot change.
 
 - Move the replay cache and nonces to a store shared by all nodes.
 - Authenticate clients at `/token`. Today any key holder can request any scope.

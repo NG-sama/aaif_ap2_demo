@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Audit record, aaif-demo.audit/1",
+  "description": "One line of the decision log. audit-log-schema.md explains the encoding, the chain and the signature.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "seq", "time", "prev_hash", "dropped_bytes", "sig",
+    "tool", "agent", "arguments_digest", "decision_id", "outcome", "reasons", "repeated",
+    "cart_id", "cart_hash", "payee_id", "amount_minor", "currency",
+    "mandate_id", "approval_id", "guard_duration_us"
+  ],
+  "properties": {
+    "schema": { "const": "aaif-demo.audit/1" },
+    "seq": { "type": "integer", "minimum": 1, "description": "1 for the first line, then one more per line." },
+    "time": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+      "description": "UTC time of writing. seq gives the order, because a clock can step back."
+    },
+    "prev_hash": { "$ref": "#/$defs/digest", "description": "Digest of the line before, or of nothing: 32 zero bytes." },
+    "dropped_bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Length of an unfinished line that was removed before this one was written."
+    },
+    "sig": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+\\.\\.[A-Za-z0-9_-]{86}$",
+      "description": "Detached ES256 JWS over the record without this field."
+    },
+    "tool": { "type": "string", "description": "MCP tool name." },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["auth", "client_id", "jkt"],
+      "properties": {
+        "auth": { "enum": ["dpop", "bearer"] },
+        "client_id": { "type": ["string", "null"], "description": "Claimed by the client, not proven." },
+        "jkt": { "type": ["string", "null"], "description": "Thumbprint of the key the caller proved. Null in bearer mode." }
+      }
+    },
+    "arguments_digest": { "$ref": "#/$defs/digest" },
+    "decision_id": {
+      "type": ["string", "null"],
+      "pattern": "^dec-[0-9a-f]{16}$",
+      "description": "Also in the receipt. A repeat holds the id of the decision that paid. Null if the guard did not decide."
+    },
+    "outcome": { "enum": ["allow", "needs_approval", "deny"] },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "constraint", "detail"],
+        "properties": {
+          "code": { "type": "string", "pattern": "^[a-z][a-z_]*$", "description": "Stable, for machines." },
+          "constraint": { "type": ["string", "null"], "description": "Mandate constraint type behind it." },
+          "detail": { "type": "string", "description": "For people. Can hold limits and totals. May change." }
+        }
+      }
+    },
+    "repeated": { "type": "boolean", "description": "True if an earlier call paid this cart. No money moved now." },
+    "cart_id": { "type": ["string", "null"], "description": "Null if the server does not know the cart." },
+    "cart_hash": {
+      "oneOf": [{ "$ref": "#/$defs/digest" }, { "type": "null" }],
+      "description": "items_hash of the cart, as in the receipt and the approval."
+    },
+    "payee_id": { "type": ["string", "null"] },
+    "amount_minor": { "type": ["integer", "null"], "minimum": 1, "description": "Cart total in minor units." },
+    "currency": { "type": ["string", "null"], "pattern": "^[A-Z]{3}$" },
+    "mandate_id": { "type": ["string", "null"], "description": "Null if no mandate was verified." },
+    "approval_id": { "type": ["string", "null"], "pattern": "^apr-[0-9a-f]{16}$" },
+    "guard_duration_us": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "Microseconds from the start of authorize_payment until this record was built."
+    }
+  },
+  "$defs": {
+    "digest": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "SHA-256, base64url, no padding." }
+  }
+}

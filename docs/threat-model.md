@@ -28,8 +28,9 @@ flowchart LR
 
 Also touched, not solved here: **MCP-T10** (rate limits) — a short TTL bounds
 abuse per token but there is no per-principal throttle; **MCP-T12**
-(logging/auditability) — `audit.log` records the resolved principal per call,
-which is the thing a `"static"` key cannot give you.
+(logging/auditability) — the audit log records the resolved principal per call,
+which is the thing a `"static"` key cannot give you. Its lines are signed and
+chained, see [`audit-log-schema.md`](./audit-log-schema.md).
 
 ## When the caller is genuine but should not pay
 
@@ -44,7 +45,7 @@ talked into a payment. This applies when `GUARD_ENABLED=1`.
 | claim another merchant name or category | ignored; both come from the server's catalog |
 | offset a price with a negative line | `cart_invalid` |
 | point at a looser mandate | not possible; the proven key selects the mandate |
-| probe for the limits | no numbers in results. Reason codes still differ, so repeated tries can narrow a limit down. They are visible in `audit.log` |
+| probe for the limits | no numbers in results. Reason codes still differ, so repeated tries can narrow a limit down. They are visible in the audit log |
 | get a cheap cart approved, then change or swap it | the approval is void or does not apply; it is signed over cart id, items hash, amount, payee, agent key and mandate |
 | approve its own payment | no tool or route approves, and the statement must be signed by the mandate's issuer |
 | mark a request approved in the database | `approval_invalid`; the signature is checked, not the state |
@@ -52,6 +53,8 @@ talked into a payment. This applies when `GUARD_ENABLED=1`.
 | use an approval to pass the budget, cap, payee list or expiry | those still deny; an approval lifts only the threshold |
 | write a cart line that looks like the approval prompt | agent text is quoted ASCII on one line, and the signed facts come last |
 | flood the person with requests | at most 5 wait per mandate, then `approval_queue_full` |
+| pay while the log cannot be written | `audit_unavailable`; the line must be on disk before the payment commits |
+| edit, remove, move or add a log line afterwards | `audit verify` names the first bad line. A cut at the end needs a saved head |
 
 ## Mapping to AP2 (Google's Agent Payments Protocol)
 
@@ -80,6 +83,9 @@ Okta Agent SSO, and the MCP identity roadmap all build on.
 - The guard trusts its files. Someone who can write to the mandate folder can put
   back an older mandate that has not expired. Someone who can delete the ledger
   resets all spending.
+- Whoever can write to the audit log can cut lines off its end, or damage it to stop
+  all payments. Whoever holds the server key can write a new one. A signed head kept
+  on another host shows both for the lines before it.
 - An approval is only as good as the reading. A person can still be persuaded by an
   honest-looking cart, and `approvals approve --yes` skips the question.
 - The agent states item prices, so the guard limits how much is paid, not whether
