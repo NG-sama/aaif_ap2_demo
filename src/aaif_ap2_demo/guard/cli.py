@@ -10,8 +10,9 @@ from pathlib import Path
 from typing import Any
 
 from .. import crypto
-from ..config import DEV_KEYS_DIR
+from ..config import DEV_KEYS_DIR, load_settings
 from . import mandate, policy
+from .enforce import mandate_path
 
 USER_KEY_PATH = DEV_KEYS_DIR / "user_mandate_key.pem"
 AGENT_KEY_PATH = DEV_KEYS_DIR / "client_key.pem"  # the key the demo client signs DPoP proofs with
@@ -38,6 +39,7 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     create.add_argument("--not-after", metavar="ISO8601")
     create.add_argument("--approval-above", type=int, help="larger payments wait for a person")
     create.add_argument("--block-mcc", action="append", default=[], metavar="MCC")
+    create.add_argument("--install", action="store_true", help="write it where the server looks, replacing any other")
 
     show = actions.add_parser("show", help="print the contents WITHOUT checking the signature")
     verify = actions.add_parser("verify", help="check signature, issuer, times and constraints")
@@ -59,7 +61,16 @@ def _create(args: argparse.Namespace) -> None:
     _require_enforceable(constraints)
     agent_jkt = args.agent_jkt or crypto.key_thumbprint(crypto.load_or_create_private_key(args.agent_key))
     user_key = crypto.load_or_create_private_key(args.user_key)
-    print(mandate.create_mandate(user_key=user_key, agent_jkt=agent_jkt, constraints=constraints, ttl_seconds=args.ttl))
+    token = mandate.create_mandate(
+        user_key=user_key, agent_jkt=agent_jkt, constraints=constraints, ttl_seconds=args.ttl
+    )
+    if not args.install:
+        print(token)
+        return
+    path = mandate_path(load_settings().guard_mandate_dir, agent_jkt)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(token + "\n")
+    print(f"installed {path}\nGUARD_TRUSTED_ISSUERS={crypto.key_thumbprint(user_key)}")
 
 
 def _show(args: argparse.Namespace) -> None:

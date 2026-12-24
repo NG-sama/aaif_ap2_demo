@@ -5,7 +5,7 @@
 Personal notes on **CoSAI WS4** (*MCP-Security*, *WS4 secure agentic design*)
 define **MCP-T1** and list it in the top-12, with **"strong agent identity
 (cryptographic workload identity)"** as the recommended control. The five
-scenarios are MCP-T1 seen from both sides:
+scenarios below are MCP-T1 seen from both sides:
 
 | Scenario | Attacker capability | Server response | MCP-T1 facet |
 |---|---|---|---|
@@ -31,6 +31,21 @@ abuse per token but there is no per-principal throttle; **MCP-T12**
 (logging/auditability) — `audit.log` records the resolved principal per call,
 which is the thing a `"static"` key cannot give you.
 
+## When the caller is genuine but should not pay
+
+Scenario 6 covers what authentication cannot: an agent with a valid key that was
+talked into a payment. This applies when `GUARD_ENABLED=1`.
+
+| Attempt | Server response |
+|---|---|
+| pay above the cap, or raise `max_amount` | `amount_above_max`; `max_amount` can only lower the limit |
+| split the spend into small carts, also in parallel | `budget_exceeded`; check and record are one transaction |
+| repeat `authorize_payment` | the first receipt, no second transfer |
+| claim another merchant name or category | ignored; both come from the server's catalog |
+| offset a price with a negative line | `cart_invalid` |
+| point at a looser mandate | not possible; the proven key selects the mandate |
+| probe for the limits | no numbers in results. Reason codes still differ, so repeated tries can narrow a limit down. They are visible in `audit.log` |
+
 ## Mapping to AP2 (Google's Agent Payments Protocol)
 
 The note frames AP2's **Mandates** as "the same idea one layer up": a signed,
@@ -43,7 +58,7 @@ bounded, after-the-fact-provable record of who authorised what.
 | "who authorised it / does it match intent / who's accountable" | the receipt's `authorized_by.jkt` + `proof_of_possession` flag — verifiable against the AS-issued token's `cnf.jkt` |
 
 The names above are from AP2 v0.1. The mandates in `guard/` use the v0.2 names and
-separate the user's key from the agent's, but the server does not enforce them yet.
+separate the user's key from the agent's. The server enforces them when the guard is on.
 
 The prototype deliberately stops short of AP2 proper: no delegation chain and no
 payment-network settlement. It shows the
@@ -55,6 +70,11 @@ Okta Agent SSO, and the MCP identity roadmap all build on.
 - The user's mandate key sits next to the agent's key in `.dev-keys/`. An agent
   that can read that folder can sign its own limits. The split between the two
   keys only holds when they live in different places.
+- The guard trusts its files. Someone who can write to the mandate folder can put
+  back an older mandate that has not expired. Someone who can delete the ledger
+  resets all spending.
+- The agent states item prices, so the guard limits how much is paid, not whether
+  the price is fair.
 - PEM keys on disk in `.dev-keys/`; compromise of the client host = compromise
   of the key (DPoP protects the token in transit / at the RS, not a fully owned
   client).

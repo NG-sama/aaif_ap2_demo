@@ -12,6 +12,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from typing import Self
@@ -33,18 +34,22 @@ class Server:
     env: dict[str, str] = field(default_factory=dict)
     port: int = field(default_factory=free_port)
     _proc: subprocess.Popen | None = None
+    _tmp: tempfile.TemporaryDirectory | None = None
 
     @property
     def base_url(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
     def __enter__(self) -> Self:
+        self._tmp = tempfile.TemporaryDirectory()  # each scenario starts with an empty ledger
         environ = {
             **os.environ,
             "DPOP_MODE": self.mode,
             "DPOP_PORT": str(self.port),
             "DPOP_HOST": "127.0.0.1",
             "DPOP_BASE_URL": self.base_url,
+            "GUARD_ENABLED": "0",
+            "GUARD_LEDGER_PATH": os.path.join(self._tmp.name, "ledger.db"),
             **self.env,
         }
         self._proc = subprocess.Popen(
@@ -70,6 +75,9 @@ class Server:
             with contextlib.suppress(Exception):
                 self._proc.wait(timeout=5)
             self._proc = None
+        if self._tmp is not None:
+            self._tmp.cleanup()
+            self._tmp = None
 
 
 class Reporter:
