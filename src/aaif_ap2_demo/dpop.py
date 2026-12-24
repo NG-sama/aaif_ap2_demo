@@ -91,7 +91,10 @@ def verify_proof(
     now = time.time() if now is None else now
 
     # 1. Header shape + pull the client's public key out of the header.
-    header = crypto.peek_jws_header(compact)
+    try:
+        header = crypto.peek_jws_header(compact)
+    except crypto.JWSError as exc:
+        raise InvalidProof(str(exc)) from exc
     if header.get("typ") != PROOF_TYP:
         raise InvalidProof(f"typ must be {PROOF_TYP!r}")
     if header.get("alg") != crypto.JOSE_ALG:
@@ -107,23 +110,27 @@ def verify_proof(
     except (crypto.JWSError, ValueError) as exc:
         raise InvalidProof(f"bad proof signature: {exc}") from exc
 
-    # 3. Method / URI binding.
-    if str(claims.get("htm", "")).upper() != htm.upper():
+    # 3. Claim types, then method / URI binding.
+    for name in ("htm", "htu", "jti", "ath", "nonce"):
+        if name in claims and not isinstance(claims[name], str):
+            raise InvalidProof(f"{name} must be a string")
+    if claims.get("htm", "").upper() != htm.upper():
         raise InvalidProof("htm mismatch")
     if claims.get("htu") != normalize_htu(htu):
         raise InvalidProof("htu mismatch")
 
     # 4. Freshness + anti-replay.
     iat = claims.get("iat")
-    if not isinstance(iat, (int, float)) or abs(now - iat) > leeway:
+    if not crypto.is_numeric_date(iat) or abs(now - iat) > leeway:
         raise InvalidProof("iat outside acceptance window")
     jti = claims.get("jti")
-    if not isinstance(jti, str) or not jti:
+    if not jti:
         raise InvalidProof("missing jti")
     try:
         replay_cache.check_and_add(jti, now=now)
     except Exception as exc:  # ReplayError
-        raise InvalidProof(str(exc)) from exc
+        # The jti is not echoed: error text ends up in a response header.
+        raise InvalidProof("replayed jti") from exc
 
     # 5. Access-token binding (only when the request presents one).
     if expected_ath is not None and claims.get("ath") != expected_ath:
