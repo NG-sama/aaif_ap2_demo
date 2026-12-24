@@ -24,7 +24,6 @@ Payments tools (an AP2-flavoured toy)
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -143,7 +142,6 @@ def _token_route(settings: Settings, state: AuthState):
         if not proof:
             return _dpop_error(ERR_INVALID_DPOP_PROOF, "missing DPoP proof header", 400)
 
-        current_nonce = state.nonces.current()
         try:
             body = await request.json()
         except Exception:  # noqa: BLE001 - a missing or bad body falls back to defaults
@@ -159,13 +157,11 @@ def _token_route(settings: Settings, state: AuthState):
                 replay_cache=state.replay_cache,
                 leeway=settings.proof_leeway,
                 expected_ath=None,  # no access token presented at the token endpoint
-                require_nonce=settings.require_nonce,
-                current_nonce=current_nonce,
+                accepts_nonce=state.nonces.accepts if settings.require_nonce else None,
             )
         except dpop.UseDPoPNonce as exc:
-            if settings.require_nonce and not state.nonces.accepts(_peek_nonce(proof)):
-                return _dpop_error(ERR_USE_DPOP_NONCE, str(exc), 401, nonce=current_nonce)
-            return _dpop_error(ERR_INVALID_DPOP_PROOF, str(exc), 400)
+            # Read the nonce now, not before the check: a rotation may have happened since.
+            return _dpop_error(ERR_USE_DPOP_NONCE, str(exc), 401, nonce=state.nonces.current())
         except dpop.DPoPError as exc:
             return _dpop_error(exc.code, str(exc), 400)
 
@@ -226,13 +222,6 @@ def _dpop_error(code: str, description: str, status: int, *, nonce: str | None =
     if nonce is not None:
         headers["DPoP-Nonce"] = nonce
     return JSONResponse({"error": code, "error_description": description}, status_code=status, headers=headers)
-
-
-def _peek_nonce(proof: str) -> str | None:
-    try:
-        return json.loads(crypto.b64u_decode(proof.split(".")[1])).get("nonce")
-    except Exception:  # noqa: BLE001 - best-effort read of untrusted input
-        return None
 
 
 # ------------------------------------------------------------------------- #
