@@ -66,15 +66,13 @@ def test_missing_nonce_raises_use_dpop_nonce():
     key = crypto.generate_ec_keypair()
     proof = dpop.create_proof(key, HTM, HTU)  # no nonce
     with pytest.raises(dpop.UseDPoPNonce):
-        dpop.verify_proof(proof, htm=HTM, htu=HTU, replay_cache=_cache(), require_nonce=True, current_nonce="srv-nonce")
+        dpop.verify_proof(proof, htm=HTM, htu=HTU, replay_cache=_cache(), accepts_nonce=lambda n: n == "srv-nonce")
 
 
 def test_correct_nonce_accepted():
     key = crypto.generate_ec_keypair()
     proof = dpop.create_proof(key, HTM, HTU, nonce="srv-nonce")
-    jkt = dpop.verify_proof(
-        proof, htm=HTM, htu=HTU, replay_cache=_cache(), require_nonce=True, current_nonce="srv-nonce"
-    )
+    jkt = dpop.verify_proof(proof, htm=HTM, htu=HTU, replay_cache=_cache(), accepts_nonce=lambda n: n == "srv-nonce")
     assert jkt == crypto.key_thumbprint(key)
 
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import secrets
 import time
+from collections.abc import Callable
 from urllib.parse import urlsplit, urlunsplit
 
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -80,13 +81,16 @@ def verify_proof(
     now: float | None = None,
     leeway: int = 60,
     expected_ath: str | None = None,
-    require_nonce: bool = False,
-    current_nonce: str | None = None,
+    accepts_nonce: Callable[[object], bool] | None = None,
 ) -> str:
     """Validate a proof and return the caller's key thumbprint (``jkt``).
 
-    Raises ``UseDPoPNonce`` when a nonce is required but missing/stale, and
-    ``InvalidProof`` for every other failure.
+    ``accepts_nonce`` decides whether the proof's ``nonce`` claim is acceptable
+    (normally ``NonceManager.accepts``). Leave it out to not require a nonce.
+
+    Raises ``UseDPoPNonce`` when a nonce is required but missing, unknown or
+    stale, and ``InvalidProof`` for every other failure. The caller answers
+    ``UseDPoPNonce`` with a fresh ``DPoP-Nonce``.
     """
     now = time.time() if now is None else now
 
@@ -130,7 +134,7 @@ def verify_proof(
         raise InvalidProof("ath does not match the presented access token")
 
     # 6. Server nonce challenge (RFC 9449 section 8).
-    if require_nonce and claims.get("nonce") != current_nonce:
+    if accepts_nonce is not None and not accepts_nonce(claims.get("nonce")):
         raise UseDPoPNonce("missing or stale nonce")
 
     return crypto.jwk_thumbprint(jwk)
