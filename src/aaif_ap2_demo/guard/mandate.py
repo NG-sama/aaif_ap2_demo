@@ -93,7 +93,7 @@ def verify_mandate(token: str, *, trusted_issuers: Collection[str], now: int | N
     server's own configuration, never from the caller.
     """
     now = int(time.time()) if now is None else now
-    payload, signer_jkt = _check_signature(token)
+    payload, signer_jkt = check_signature(token, typ=JWS_TYP)
     mandate = _parse_claims(payload, signer_jkt=signer_jkt, trusted_issuers=trusted_issuers)
     if mandate.iat > now + IAT_LEEWAY_SECONDS:
         raise MandateError(NOT_YET_VALID, "iat is in the future")
@@ -102,13 +102,14 @@ def verify_mandate(token: str, *, trusted_issuers: Collection[str], now: int | N
     return mandate
 
 
-def _check_signature(token: str) -> tuple[Any, str]:
+def check_signature(token: Any, *, typ: str) -> tuple[Any, str]:
+    """(payload, signer thumbprint) of a JWS that carries its own key. Whether to trust that key is up to the caller."""
     if not isinstance(token, str) or len(token) > MAX_TOKEN_CHARS or token.count(".") != 2:
         raise MandateError(MALFORMED, "not a compact JWS")
     try:
         header = crypto.peek_jws_header(token)
         # An exact header match also refuses `crit` and anything else we would ignore.
-        if set(header) != {"typ", "alg", "jwk"} or (header["typ"], header["alg"]) != (JWS_TYP, crypto.JOSE_ALG):
+        if set(header) != {"typ", "alg", "jwk"} or (header["typ"], header["alg"]) != (typ, crypto.JOSE_ALG):
             raise MandateError(MALFORMED, "unexpected JWS header")
         key = crypto.jwk_to_public_key(header["jwk"])
     except MandateError:

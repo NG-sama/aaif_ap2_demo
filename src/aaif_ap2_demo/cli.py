@@ -4,6 +4,7 @@ dpop-demo serve   [--mode bearer|dpop] [--port N] [--ttl SECONDS]
 dpop-demo call     <tool> [--mode ...] [--arg k=v ...] [--json '{...}']
 dpop-demo list-tools [--mode ...]
 dpop-demo mandate  create|show|verify
+dpop-demo approvals list|show|approve|deny
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import os
 import sys
 
 from .config import load_settings
+from .guard import approvals_cli
 from .guard import cli as mandate_cli
 
 
@@ -61,10 +63,14 @@ def main(argv: list[str] | None = None) -> None:
     p_list.add_argument("--port", type=int)
 
     mandate_cli.add_parser(sub)
+    approvals_cli.add_parser(sub)
 
     args = parser.parse_args(argv)
     if args.command == "mandate":
         mandate_cli.run(args)
+        return
+    if args.command == "approvals":
+        approvals_cli.run(args)
         return
     _apply_env(args)
     settings = load_settings()

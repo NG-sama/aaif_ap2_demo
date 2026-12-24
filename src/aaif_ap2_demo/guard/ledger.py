@@ -50,6 +50,7 @@ class Settlement:
     decision: Decision
     receipt: dict[str, Any] | None = None  # set exactly when the cart is paid
     repeated: bool = False  # paid by an earlier call; no money moved now
+    approval_id: str | None = None  # the request a person decides, or decided
 
 
 class Ledger:
@@ -58,7 +59,7 @@ class Ledger:
     def __init__(self, path: Path):
         self._path = path
         path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(self._connect()) as db:
+        with closing(connect(self._path)) as db:
             db.executescript(_SCHEMA)
 
     def settle(
@@ -66,43 +67,54 @@ class Ledger:
         payment: Payment,
         *,
         decide: Callable[[SpendState, int], Decision],
-        make_receipt: Callable[[int], dict[str, Any]],
+        make_receipt: Callable[[int, str | None], dict[str, Any]],
+        resolve: Callable[[sqlite3.Connection, Decision, int], tuple[Decision, str | None]] | None = None,
     ) -> Settlement:
-        """Decide and record one payment atomically. Only an ALLOW is recorded."""
-        with closing(self._connect()) as db:
+        """Decide and record one payment atomically. Only an ALLOW is recorded as paid.
+
+        ``resolve`` consults the approval queue in the same transaction, so an
+        approval is used up if and only if its payment is recorded. It is called only
+        for NEEDS_APPROVAL, so an approval cannot lift a hard deny.
+        """
+        with closing(connect(self._path)) as db:
             # IMMEDIATE takes the write lock before the read. Closing without COMMIT rolls back.
             db.execute("BEGIN IMMEDIATE")
             if earlier := _earlier(db, payment.cart_id, payment.payer):
                 return earlier
             now = int(time.time())  # read after any wait for the lock
             decision = decide(_spend_state(db, payment.mandate_id), now)
+            approval_id = None
+            if decision.outcome is Outcome.NEEDS_APPROVAL and resolve is not None:
+                decision, approval_id = resolve(db, decision, now)
             if decision.outcome is not Outcome.ALLOW:
-                return Settlement(decision)
-            receipt = make_receipt(now)
+                db.execute("COMMIT")  # keeps a new approval request; no payment was written
+                return Settlement(decision, approval_id=approval_id)
+            receipt = make_receipt(now, approval_id)
             db.execute(
                 "INSERT INTO payments VALUES (?, ?, ?, ?, ?, ?)",
                 (payment.cart_id, payment.payer, payment.mandate_id, payment.amount_minor, now, json.dumps(receipt)),
             )
             db.execute("COMMIT")
-            return Settlement(decision, receipt)
+            return Settlement(decision, receipt, approval_id=approval_id)
 
     def earlier_settlement(self, cart_id: str, payer: str) -> Settlement | None:
         """The result of an earlier payment of this cart, or None if it is unpaid."""
-        with closing(self._connect()) as db:
+        with closing(connect(self._path)) as db:
             return _earlier(db, cart_id, payer)
 
     def spend_state(self, mandate_id: str) -> SpendState:
-        with closing(self._connect()) as db:
+        with closing(connect(self._path)) as db:
             return _spend_state(db, mandate_id)
 
     def total_paid_minor(self) -> int:
-        with closing(self._connect()) as db:
+        with closing(connect(self._path)) as db:
             return db.execute("SELECT COALESCE(SUM(amount_minor), 0) FROM payments").fetchone()[0]
 
-    def _connect(self) -> sqlite3.Connection:
-        # One connection per operation: tools run in worker threads. autocommit=True
-        # stops the sqlite3 module from opening transactions of its own.
-        return sqlite3.connect(self._path, timeout=LOCK_TIMEOUT_SECONDS, autocommit=True)
+
+def connect(path: Path) -> sqlite3.Connection:
+    # One connection per operation: tools run in worker threads. autocommit=True
+    # stops the sqlite3 module from opening transactions of its own.
+    return sqlite3.connect(path, timeout=LOCK_TIMEOUT_SECONDS, autocommit=True)
 
 
 def _earlier(db: sqlite3.Connection, cart_id: str, payer: str) -> Settlement | None:

@@ -6,12 +6,12 @@ Everything runs in one process behind one ASGI app. The only moving parts are:
 |---|---|---|
 | Token endpoint (`POST /token`) | `server.py` `_token_route` | Toy Authorization Server. Verifies a DPoP proof, mints a short-lived access token bound to the proof key's thumbprint. |
 | Auth middleware | `auth_middleware.py` | Wraps `/mcp`. Enforces `bearer` **or** `dpop`. On success injects an `x-mcp-principal` header the tools read. |
-| MCP server | `server.py` `build_mcp` | `MCPServer` (the mcp 2.x class formerly called `FastMCP`) exposing four payments tools over Streamable HTTP. |
+| MCP server | `server.py` `build_mcp` | `MCPServer` (the mcp 2.x class formerly called `FastMCP`) exposing five payments tools over Streamable HTTP. |
 | Crypto core | `crypto.py`, `dpop.py`, `tokens.py` | JWS/ES256, JWK + RFC 7638 thumbprint, DPoP proof create/verify, access-token mint/verify. Hand-rolled on `cryptography` so the wire format is visible. |
 | Replay cache / nonce | `replay_cache.py`, `nonce.py` | `jti` seen-set; rotating server `DPoP-Nonce`. |
 | Client | `client_auth.py`, `mcp_client.py` | `httpx2.Auth` implementations: fresh proof per request, automatic nonce retry. |
 | Payment desk | `payments.py` | Sandbox merchant catalog, frozen carts, and the pay-once flow behind the tools. |
-| Spend guard (`GUARD_ENABLED=1`) | `guard/` | `mandate.py` verifies user-signed mandates, `policy.py` decides one payment, `ledger.py` records spending in SQLite, `enforce.py` finds the caller's mandate and words the refusal. |
+| Spend guard (`GUARD_ENABLED=1`) | `guard/` | `mandate.py` verifies user-signed mandates, `policy.py` decides one payment, `ledger.py` records spending in SQLite, `approvals.py` holds payments that wait for a person, `enforce.py` finds the caller's mandate and words the refusal. |
 
 ```mermaid
 flowchart LR
@@ -23,7 +23,7 @@ flowchart LR
       T["POST /token\ntoy Authorization Server"]
       M[["DpopAuthMiddleware\nguards /mcp"]]
       S["MCPServer\nStreamable HTTP /mcp"]
-      TOOLS{{"get_balance\ncreate_cart\nauthorize_payment\nwhoami"}}
+      TOOLS{{"get_balance\ncreate_cart\nauthorize_payment\npayment_status\nwhoami"}}
       RC[(jti replay cache)]
       NM[(DPoP-Nonce)]
     end
@@ -91,12 +91,30 @@ sequenceDiagram
     S->>L: BEGIN IMMEDIATE (one writer at a time)
     L->>G: spending so far + frozen cart + time
     G-->>L: allow / needs_approval / deny
+    L->>L: needs_approval: use a valid approval, or open a request
     L->>L: allow: record the payment and receipt, COMMIT
-    L-->>S: receipt, or a refusal with nothing recorded
+    L-->>S: receipt, or a refusal with no payment recorded
 ```
 
 A committed row is the payment. Balances are computed from the same rows. With the
 guard off, the mandate steps are skipped and the ledger still pays each cart once.
+
+## An approval request
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: authorize_payment, above the threshold
+    pending --> approved: person signs with the user key
+    pending --> denied: person refuses
+    approved --> denied: person takes it back
+    approved --> consumed: authorize_payment pays the cart
+    pending --> expired: deadline
+    approved --> expired: deadline
+```
+
+The person's command (`guard/approvals_cli.py`) is a separate process that opens the
+same SQLite file. The server never holds the user's private key. It checks the signed
+statement again before it pays.
 
 ## Where the principal comes from
 

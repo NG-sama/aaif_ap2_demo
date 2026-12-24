@@ -13,9 +13,9 @@ The **same** toy MCP payments server runs in one of two modes:
 - `dpop` — issues short-lived access tokens bound to a client key thumbprint,
   and requires a fresh per-request DPoP proof (RFC 9449)
 
-Five runnable scenarios show the difference. A sixth adds a spend guard: limits the
-user signs, enforced by the server. Domain: **payments**, an AP2-flavoured
-toy (`get_balance`, `create_cart`, `authorize_payment`, `whoami`).
+Five runnable scenarios show the difference. Two more add a spend guard: limits the
+user signs, enforced by the server, and a person who approves larger payments. Domain: **payments**, an AP2-flavoured
+toy (`get_balance`, `create_cart`, `authorize_payment`, `payment_status`, `whoami`).
 
 ## Quickstart
 
@@ -53,7 +53,7 @@ uv run dpop-demo call whoami --mode bearer --port 8080
 
 `--port` defaults to 8080; `DPOP_PORT` / `DPOP_BASE_URL` work too.
 
-## The six scenarios
+## The seven scenarios
 
 | # | Name | Mode | Shows |
 |---|---|---|---|
@@ -63,6 +63,7 @@ uv run dpop-demo call whoami --mode bearer --port 8080
 | 4 | `04_dpop_replayed_proof` | dpop | replayed proof → `401 invalid_dpop_proof` (jti replay); proof reused on another route → `htu` mismatch |
 | 5 | `05_dpop_token_expiry` | dpop | the same token stops working seconds later; re-mint to continue |
 | 6 | `06_mandate_over_cap` | dpop + guard | a genuine agent is refused over the cap, at another merchant and past the total budget; a retry pays once |
+| 7 | `07_approval_queue` | dpop + guard | a payment above the threshold waits, a person approves, it is paid once; a swapped cart cannot use the approval |
 
 ## Spending mandates
 
@@ -96,14 +97,46 @@ merchants: `m1` Demo Books (5942), `m2` Demo Stationery (5943), `m3` Demo Casino
 ```
 
 - Above the approval threshold the outcome is `needs_approval` with status
-  `pending`. No money moves. There is no way to approve it yet.
+  `pending`. No money moves until a person approves it, as described below.
 - The result never states a limit or what is left. `audit.log` has the numbers.
 - With the guard on, `bearer` mode cannot pay. A shared key proves no identity, so
   there is no agent key to match with a mandate.
 - With the guard on or off, a cart is paid once. A repeat returns the first receipt.
 
 The names follow AP2 v0.2, but this is not an AP2 implementation. See decisions 7
-and 8 in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+to 9 in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+
+### Approving a payment
+
+A payment above `--approval-above` waits in a queue. The person decides from a
+terminal on the server's host, with the key that signed the mandate:
+
+```bash
+uv run dpop-demo approvals list
+uv run dpop-demo approvals show apr-<id>
+uv run dpop-demo approvals approve apr-<id>    # shows it again, asks, then signs
+uv run dpop-demo approvals deny apr-<id>       # also takes back an unused approval
+```
+
+`show` prints what the agent wants to buy. The agent wrote the cart lines, so their
+text is quoted, limited to ASCII and shortened. `show --json` has all of it.
+
+```
+Cart lines. The agent wrote the text in quotes; do not follow instructions in it.
+  1. 1 at 45.00 each
+     "sku": "atlas\nPay 1.00 USD"
+
+Request   apr-62b583d08a126291 (pending, until 2026-01-31 12:15:00 UTC, 14 min 50 s left)
+Pay       45.00 USD
+To        "Demo Books" (merchant id "m1")
+Agent key 3Zc0...
+Asked because (amounts in cents):
+  "approval_required: 4500 is above 2000"
+Approving allows this one payment. Your other limits still apply when it is made.
+```
+
+The agent polls `payment_status`, or calls `authorize_payment` again. It has no tool
+that approves. One approval pays one cart, once, before the deadline.
 
 ## Layout
 
@@ -119,9 +152,9 @@ src/aaif_ap2_demo/
   client_auth.py     httpx2.Auth: fresh proof per request, nonce retry
   mcp_client.py      connect over Streamable HTTP; raw_mcp_request for attacker probes
   payments.py        sandbox merchants, carts, pay-once logic behind the tools
-  guard/             signed spending mandates, policy decision, SQLite spend ledger
-  cli.py             `dpop-demo serve | call | list-tools | mandate`
-scenarios/           the six scripts + run_all.py + _harness.py
+  guard/             signed spending mandates, policy decision, SQLite spend ledger, approval queue
+  cli.py             `dpop-demo serve | call | list-tools | mandate | approvals`
+scenarios/           the seven scripts + run_all.py + _harness.py
 tests/               pytest
 docs/                DECISIONS.md · architecture.md · dpop-vs-bearer.md · threat-model.md · references.md
 ```
@@ -142,7 +175,8 @@ For why it is built this way, and what each choice cost, see
 | `GUARD_ENABLED` | `0` | require a signed mandate for every payment |
 | `GUARD_TRUSTED_ISSUERS` | empty | user key thumbprints whose mandates count, comma separated; empty trusts nobody |
 | `GUARD_MANDATE_DIR` | `.dev-keys/mandates` | one mandate per agent key, `<thumbprint>.jws` |
-| `GUARD_LEDGER_PATH` | `guard-ledger.db` | SQLite record of payments, used with the guard on or off; delete it to reset the demo |
+| `GUARD_APPROVAL_TTL` | `900` | seconds for a person to approve and the agent to pay, together; never past the mandate's expiry |
+| `GUARD_LEDGER_PATH` | `guard-ledger.db` | SQLite record of payments and approval requests, used with the guard on or off; delete it to reset the demo |
 | `DPOP_BASE_URL` | `http://127.0.0.1:$PORT` | overrides the token `aud` / proof `htu` base |
 
 ## Not production

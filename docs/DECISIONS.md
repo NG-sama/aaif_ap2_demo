@@ -158,7 +158,42 @@ A user who wants the agent to know its limits can tell it.
 - Carts are still in memory. After a restart an unpaid cart is gone, but a paid one
   still returns its receipt.
 - Prices with fractions of a cent are now refused. They used to be rounded.
-- `needs_approval` returns `pending`, and nobody can approve it yet.
+
+## 9. A person signs one exact payment, outside the agent's reach
+
+**Decision.** A payment above the threshold opens a request in the ledger's SQLite
+file. A person reads it with `dpop-demo approvals show` and approves it with the key
+that signed the mandate. The approval is a signed statement over the cart id, items
+hash, amount, currency, payee, agent key and mandate id. It has a deadline and works
+once.
+
+**Why.**
+
+- "Approved" as a flag in a database trusts everyone who can write to it. The server
+  checks the signature again when it pays, so the flag alone buys nothing.
+- Signing the exact facts stops a harmless cart from being approved and a different
+  one paid.
+- `policy.evaluate` runs again at payment, and the approval is read only if the one
+  objection left is the threshold. Budget, cap, payee and expiry still deny.
+- Using the approval and recording the payment are one transaction. A crash cannot
+  leave a used approval without a payment, or a payment with a reusable approval.
+- The MCP server has no approve tool or route. An agent that is talked into approving
+  has nothing to call.
+- The agent writes the cart lines, and the person reads them. They are printed as
+  quoted ASCII, one shortened run per line, with the signed facts last.
+
+**Trade-off.**
+
+- The person needs a terminal on the server's host, with access to the ledger file.
+  Nothing notifies them. A webhook was left out to keep this small.
+- Names outside ASCII show as `\u` escapes. That is hard to read in many languages,
+  but it also stops look-alike letters and reversed text.
+- One deadline, 15 minutes by default, covers both approving and paying. A late
+  approval leaves the agent little time.
+- `deny` is not signed. Someone who can write to the ledger can block a payment, but
+  cannot cause one.
+- Carts are in memory, so a restart loses an approved cart that is not paid yet.
+- The statement is our own format, not an AP2 closed Payment Mandate.
 
 ## What would have to change for production
 

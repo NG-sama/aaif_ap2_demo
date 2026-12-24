@@ -6,7 +6,6 @@ account. Amounts are integer cents inside; the tools show dollars.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import secrets
 import sqlite3
@@ -19,7 +18,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from . import crypto
 from .config import Settings
-from .guard.enforce import explain, find_mandate, refusal
+from .guard import approvals
+from .guard.enforce import explain, find_mandate, refusal, status_result
 from .guard.ledger import Ledger, Payment, Settlement
 from .guard.mandate import Mandate, MandateError
 from .guard.policy import Decision, Outcome, PaymentRequest, SpendState, evaluate
@@ -44,6 +44,7 @@ class PaymentDesk:
         self._settings = settings
         self._receipt_key = receipt_key
         self._ledger = Ledger(settings.ledger_path)
+        self._approvals = approvals.ApprovalQueue(settings.ledger_path)  # same file, so one transaction
         self._carts: dict[str, dict[str, Any]] = {}
 
     def balance(self, account: str) -> float | None:
@@ -60,7 +61,7 @@ class PaymentDesk:
             total_minor = _cart_total_minor(items)
         except ValueError as exc:
             return refusal("cart_invalid", detail=str(exc))
-        frozen = json.dumps(items, separators=(",", ":"), sort_keys=True)
+        frozen = approvals.freeze_items(items)
         cart = {
             # Random, because the ledger remembers cart ids for ever.
             "cart_id": "cart-" + secrets.token_hex(8),
@@ -69,7 +70,7 @@ class PaymentDesk:
             "total": total_minor / 100,
             "total_minor": total_minor,
             "currency": CURRENCY,
-            "items_hash": crypto.b64u_encode(hashlib.sha256(frozen.encode()).digest()),
+            "items_hash": approvals.hash_items(frozen),
             "created_at": int(time.time()),
         }
         self._carts[cart["cart_id"]] = cart
@@ -92,11 +93,29 @@ class PaymentDesk:
             details = [
                 {"code": r.code, "constraint": r.constraint, "detail": r.detail} for r in settlement.decision.reasons
             ]
-            return explain(settlement.decision), {"outcome": settlement.decision.outcome.value, "reasons": details}
+            record = {"outcome": settlement.decision.outcome.value, "reasons": details}
+            if settlement.approval_id:
+                record["approval_id"] = settlement.approval_id
+            return explain(settlement.decision, settlement.approval_id), record
         return settlement.receipt, {**settlement.receipt["receipt"], "repeated": settlement.repeated}
 
+    def status(self, principal: dict[str, Any], cart_id: str) -> dict[str, Any]:
+        """Where the caller's own payment stands. Changes nothing, so an agent can poll it."""
+        payer = _payer(principal)
+        try:
+            if earlier := self._ledger.earlier_settlement(cart_id, payer):
+                return status_result(cart_id, "paid") if earlier.receipt else explain(earlier.decision)
+            request = self._approvals.status(cart_id, payer)
+        except sqlite3.Error:
+            return refusal("spend_state_unavailable")
+        if request is None:
+            return status_result(cart_id, "not_requested") if cart_id in self._carts else refusal("cart_unknown")
+        if request.state is approvals.State.CONSUMED:  # used up, yet the ledger has no payment
+            return refusal(approvals.INVALID)
+        return status_result(cart_id, request.state.value, request)
+
     def _settle(self, principal: dict[str, Any], cart_id: str, max_amount: float) -> Settlement | dict[str, Any]:
-        payer = str(principal.get("jkt") or principal.get("client_id"))
+        payer = _payer(principal)
         # A retry gets its receipt even if the server restarted or the mandate has ended since.
         if earlier := self._ledger.earlier_settlement(cart_id, payer):
             return earlier
@@ -124,11 +143,35 @@ class PaymentDesk:
             )
             return evaluate(mandate, request, state, now)
 
+        def resolve(db: sqlite3.Connection, decision: Decision, now: int) -> tuple[Decision, str | None]:
+            # Hash the lines again, so the approval is compared with what is in the cart now.
+            frozen = approvals.freeze_items(cart["items"])
+            facts = approvals.Facts(
+                cart_id=cart_id,
+                items_hash=approvals.hash_items(frozen),
+                amount_minor=cart["total_minor"],
+                currency=cart["currency"],
+                payee_id=cart["payee"]["id"],  # the policy denies a cart without a payee
+                agent_jkt=principal["jkt"],
+                mandate_id=mandate.mandate_id,
+            )
+            return approvals.resolve(
+                db,
+                facts,
+                decision=decision,
+                mandate=mandate,
+                payee_name=cart["payee"]["name"],
+                items_json=frozen,
+                ttl_seconds=self._settings.guard_approval_ttl,
+                now=now,
+            )
+
         mandate_id = mandate.mandate_id if mandate else None
         return self._ledger.settle(
             Payment(cart_id, payer, mandate_id, cart["total_minor"]),
             decide=decide,
-            make_receipt=lambda now: self._receipt(principal, cart, mandate_id, now),
+            make_receipt=lambda now, approval_id: self._receipt(principal, cart, mandate_id, approval_id, now),
+            resolve=resolve if mandate else None,
         )
 
     def _mandate_for(self, principal: dict[str, Any]) -> Mandate | None:
@@ -142,7 +185,12 @@ class PaymentDesk:
         )
 
     def _receipt(
-        self, principal: dict[str, Any], cart: dict[str, Any], mandate_id: str | None, now: int
+        self,
+        principal: dict[str, Any],
+        cart: dict[str, Any],
+        mandate_id: str | None,
+        approval_id: str | None,
+        now: int,
     ) -> dict[str, Any]:
         payload = {
             "cart_id": cart["cart_id"],
@@ -152,6 +200,7 @@ class PaymentDesk:
             "currency": cart["currency"],
             "items_hash": cart["items_hash"],
             "mandate_id": mandate_id,
+            "approval_id": approval_id,
             "authorized_by": {
                 "auth": principal.get("auth"),
                 "client_id": principal.get("client_id"),
@@ -163,6 +212,10 @@ class PaymentDesk:
         }
         header = {"typ": "receipt+jws", "alg": crypto.JOSE_ALG}
         return {"receipt": payload, "receipt_jws": crypto.jws_sign(header, payload, self._receipt_key())}
+
+
+def _payer(principal: dict[str, Any]) -> str:
+    return str(principal.get("jkt") or principal.get("client_id"))
 
 
 def _decimal(value: Any) -> Decimal | None:
