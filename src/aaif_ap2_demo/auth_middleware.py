@@ -84,9 +84,7 @@ class DpopAuthMiddleware:
             return
 
         # Forward the resolved principal to the tool layer via a header.
-        new_headers = [
-            (k, v) for k, v in scope.get("headers", []) if k.lower() != PRINCIPAL_HEADER
-        ]
+        new_headers = [(k, v) for k, v in scope.get("headers", []) if k.lower() != PRINCIPAL_HEADER]
         new_headers.append((PRINCIPAL_HEADER, encode_principal(principal).encode()))
         await self.app({**scope, "headers": new_headers}, receive, send)
 
