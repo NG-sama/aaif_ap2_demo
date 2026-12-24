@@ -1,0 +1,23 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Concurrency belongs here, in the caller. See the README of ci-workflows.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  python:
+    uses: NG-sama/ci-workflows/.github/workflows/python-ci.yml@v1
+    with:
+      python-version: "3.13"
+
+  hygiene:
+    uses: NG-sama/ci-workflows/.github/workflows/hygiene.yml@v1
