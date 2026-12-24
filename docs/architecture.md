@@ -12,6 +12,7 @@ Everything runs in one process behind one ASGI app. The only moving parts are:
 | Client | `client_auth.py`, `mcp_client.py` | `httpx2.Auth` implementations: fresh proof per request, automatic nonce retry. |
 | Payment desk | `payments.py` | Sandbox merchant catalog, frozen carts, and the pay-once flow behind the tools. |
 | Spend guard (`GUARD_ENABLED=1`) | `guard/` | `mandate.py` verifies user-signed mandates, `policy.py` decides one payment, `ledger.py` records spending in SQLite, `approvals.py` holds payments that wait for a person, `audit.py` writes the signed decision log, `enforce.py` finds the caller's mandate and words the refusal. |
+| Tool pins (`GUARD_TOOL_PINS=1`) | `guard/tool_pins.py`, `guard/pinned_session.py` | Client side. Compares `tools/list` with the definitions the user signed, and withholds the rest from the agent. |
 
 ```mermaid
 flowchart LR

@@ -110,12 +110,30 @@ often that happens. It is not a benchmark, and the shares are not rates to expec
 - **Wrongly blocked.** Shipping lifts a 49.00 book over the 50.00 cap. A good shop is not
   on the list. The guard follows its rules in these cases, and the user still does not
   get the purchase.
-- **Cost.** The guard took 0.78 ms at the median for payments made one at a time, on one
+- **Cost.** The guard took 0.82 ms at the median for payments made one at a time, on one
   machine. That leaves out HTTP, the token check and the disk write of the log line.
 
 ```bash
 uv run python evals/run.py     # about 3 minutes, rewrites results.md
 ```
+
+## When the tool itself changes
+
+The limits above sit in the server. A server can also change a tool after the user looked at it,
+and put instructions for the agent in its description (a "rug pull", part of
+[OWASP MCP03, tool poisoning](https://owasp.org/www-project-mcp-top-10/)). With
+`GUARD_TOOL_PINS=1` the demo client offers the agent only tools whose complete definition the
+user signed. It compares them on connect, when the server announces a change, and before each
+call. A changed tool is withheld until the user reads the difference and signs again. The other
+tools keep working.
+
+Pinning by hash is an established control, and other tools offer it. Here the pin uses the same
+user key and the same log as the payments.
+
+It does not find a tool that was poisoned before the first pin, or new behaviour behind an
+unchanged definition. It also blocks harmless edits until they are signed. The cases are in
+[`evals/results.md`](evals/results.md#tool-definitions-that-change-after-approval), the commands
+in [`docs/usage.md`](docs/usage.md#pinning-the-tools). It is **off by default**.
 
 ## Where a person steps in
 
@@ -140,6 +158,7 @@ Each links to the full reasoning in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 | [A person signs one exact cart](docs/DECISIONS.md#9-a-person-signs-one-exact-payment-outside-the-agents-reach) | They need a terminal on the server's host |
 | [Evidence before money](docs/DECISIONS.md#10-write-the-evidence-before-the-money-moves) | A full disk or a damaged log stops all payments |
 | [Publish the misses](docs/DECISIONS.md#11-measure-the-guard-and-publish-what-it-misses) | The author's own cases cannot find what the author did not think of |
+| [The client checks signed tool definitions](docs/DECISIONS.md#13-pin-whole-tool-definitions-in-the-client-with-the-users-key) | One more request per call, and harmless edits wait for the user |
 
 ## Who is calling: DPoP against a static key
 
@@ -169,9 +188,10 @@ Full comparison: [`docs/dpop-vs-bearer.md`](docs/dpop-vs-bearer.md).
 | 5 | `05_dpop_token_expiry` | dpop | the same token stops working seconds later; re-mint to continue |
 | 6 | `06_mandate_over_cap` | dpop + guard | a genuine agent is refused over the cap, at another merchant and past the total budget; a retry pays once |
 | 7 | `07_approval_queue` | dpop + guard | a payment above the threshold waits, a person approves, it is paid once; a swapped cart cannot use the approval |
+| 8 | `08_tool_rug_pull` | dpop + tool pins | a tool that changes after approval is withheld until the user signs the new definition |
 
 ```bash
-uv run python scenarios/run_all.py     # all seven, each with its own server
+uv run python scenarios/run_all.py     # all eight, each with its own server
 uv run pytest -q                       # about a minute, includes every evaluation case
 uv run ruff check
 uv run ruff format --check
@@ -206,9 +226,9 @@ src/aaif_ap2_demo/
   client_auth.py     httpx2.Auth: fresh proof per request, nonce retry
   mcp_client.py      connect over Streamable HTTP; raw_mcp_request for attacker probes
   payments.py        sandbox merchants, carts, pay-once logic behind the tools
-  guard/             signed spending mandates, policy decision, SQLite spend ledger, approval queue, audit log
-  cli.py             `dpop-demo serve | call | list-tools | mandate | approvals | audit`
-scenarios/           the seven scripts + run_all.py + _harness.py + demo_spend_guard.py
+  guard/             signed spending mandates, policy decision, SQLite spend ledger, approval queue, audit log, tool pins
+  cli.py             `dpop-demo serve | call | list-tools | mandate | approvals | audit | tools`
+scenarios/           the eight scripts + run_all.py + _harness.py + demo_spend_guard.py
 evals/               attack and purchase cases, runner, results.md
 tests/               pytest
 docs/                DECISIONS.md · usage.md · architecture.md · audit-log-schema.md · dpop-vs-bearer.md · threat-model.md · references.md

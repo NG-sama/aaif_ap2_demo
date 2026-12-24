@@ -125,11 +125,14 @@ class Bench:
         self.settings.guard_mandate_dir.mkdir()
         self.parallel_agents: set[str] = set()
 
+    def build_app(self) -> Any:
+        return build_app(self.settings)
+
     @asynccontextmanager
     async def serving(self) -> AsyncIterator[Bench]:
         """Serve on the free port. The SSE library keeps one shutdown flag per process, so once
         any server here has stopped, a new one cannot stream. Start all of them before stopping one."""
-        server = uvicorn.Server(uvicorn.Config(build_app(self.settings), log_level="critical"))
+        server = uvicorn.Server(uvicorn.Config(self.build_app(), log_level="critical"))
         task = asyncio.create_task(server.serve(sockets=[self._socket]))
         try:
             while not server.started:

@@ -29,7 +29,7 @@
       "pattern": "^[A-Za-z0-9_-]+\\.\\.[A-Za-z0-9_-]{86}$",
       "description": "Detached ES256 JWS over the record without this field."
     },
-    "tool": { "type": "string", "description": "MCP tool name." },
+    "tool": { "type": "string", "description": "MCP tool name, or tools/list when the client found tools that differ from their pins." },
     "agent": {
       "type": "object",
       "additionalProperties": false,
