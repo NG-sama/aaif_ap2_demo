@@ -91,7 +91,10 @@ def verify_proof(
     now = time.time() if now is None else now
 
     # 1. Header shape + pull the client's public key out of the header.
-    header = crypto.peek_jws_header(compact)
+    try:
+        header = crypto.peek_jws_header(compact)
+    except crypto.JWSError as exc:
+        raise InvalidProof(str(exc)) from exc
     if header.get("typ") != PROOF_TYP:
         raise InvalidProof(f"typ must be {PROOF_TYP!r}")
     if header.get("alg") != crypto.JOSE_ALG:
