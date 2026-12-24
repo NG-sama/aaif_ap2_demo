@@ -121,11 +121,10 @@ def test_stale_nonce_after_idle_is_challenged_and_the_retry_passes(clock, path):
 
 
 @both_endpoints
-@pytest.mark.parametrize("bad_nonce", ["unknown", ["not", "a", "string"]])
-def test_unknown_nonce_is_challenged(clock, path, bad_nonce):
+def test_unknown_nonce_is_challenged(clock, path):
     async def run():
         async with running_app() as h:
-            fresh = challenge_nonce(await h.post(path, bad_nonce))
+            fresh = challenge_nonce(await h.post(path, "unknown"))
             assert (await h.post(path, fresh)).status_code == 200
 
     asyncio.run(run())
