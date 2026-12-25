@@ -41,6 +41,22 @@ def test_expired_token_rejected():
         tokens.verify_access_token(tok, audience=AUD)
 
 
+def test_not_before_allows_a_small_clock_difference_only():
+    now = int(time.time())
+    tok = _mint(now=now)
+    assert tokens.verify_access_token(tok, audience=AUD, now=now - tokens.NBF_LEEWAY_SECONDS)
+    with pytest.raises(tokens.TokenError, match="not yet valid"):
+        tokens.verify_access_token(tok, audience=AUD, now=now - tokens.NBF_LEEWAY_SECONDS - 1)
+
+
+def test_expiry_has_no_leeway():
+    now = int(time.time())
+    tok = _mint(now=now, ttl_seconds=30)
+    assert tokens.verify_access_token(tok, audience=AUD, now=now + 29)
+    with pytest.raises(tokens.TokenError, match="expired"):
+        tokens.verify_access_token(tok, audience=AUD, now=now + 30)
+
+
 def test_tampered_signature_rejected():
     head, _payload, _sig = _mint().split(".")
     forged = crypto.b64u_encode(b'{"iss":"x","aud":"' + AUD.encode() + b'","exp":9999999999,"cnf":{"jkt":"evil"}}')

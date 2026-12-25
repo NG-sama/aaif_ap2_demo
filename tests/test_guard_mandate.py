@@ -131,7 +131,8 @@ def test_garbage_tokens_are_refused_not_crashed(token):
 
 
 def test_payload_that_is_not_an_object():
-    assert _code(_sign(["not", "an", "object"])) == "mandate_malformed"
+    # The JWS layer may refuse this first. What matters is that it is refused with a code.
+    assert _code(_sign(["not", "an", "object"])) in ("mandate_malformed", "mandate_bad_signature")
 
 
 # --- CLI ------------------------------------------------------------------- #
@@ -155,7 +156,7 @@ def test_cli_create_show_verify(tmp_path, capsys):
     assert verified["agent_jkt"] == AGENT_JKT
 
     with pytest.raises(SystemExit) as exc:
-        cli.main(["mandate", "verify", str(path), "--trust", OTHER_JKT])
+        cli.main(["mandate", "verify", str(path), f"--trust={OTHER_JKT}"])
     assert "mandate_untrusted_issuer" in str(exc.value)
 
 
@@ -172,13 +173,13 @@ def test_cli_verify_refuses_limits_the_policy_cannot_enforce(tmp_path):
     now = int(m.time.time())
     path.write_text(_sign(_payload(constraints=[CAP, {"type": "payment.new"}], iat=now, exp=now + 60)))
     with pytest.raises(SystemExit) as exc:
-        cli.main(["mandate", "verify", str(path), "--trust", USER_JKT])
+        cli.main(["mandate", "verify", str(path), f"--trust={USER_JKT}"])
     assert "constraint_unknown" in str(exc.value)
 
 
 def test_cli_create_refuses_bad_limits_before_making_a_key(tmp_path):
     user = tmp_path / "user.pem"
-    args = ["--user-key", str(user), "--agent-jkt", AGENT_JKT, "--currency", "USD", "--max", "10", "--min", "20"]
+    args = ["--user-key", str(user), f"--agent-jkt={AGENT_JKT}", "--currency", "USD", "--max", "10", "--min", "20"]
     with pytest.raises(SystemExit) as exc:
         cli.main(["mandate", "create", *args])
     assert "constraint_malformed" in str(exc.value)

@@ -51,6 +51,9 @@ sequenceDiagram
     Note over C,M: the same header works forever, from anywhere,<br/>for every caller — nothing ties it to a request or an identity
 ```
 
+The constant-time compare is hygiene: it stops response timing from hinting at the key's
+contents. It does not fix the static key's real weakness. Anyone who copies the key can use it.
+
 ## Sequence — DPoP (`DPOP_MODE=dpop`)
 
 ```mermaid

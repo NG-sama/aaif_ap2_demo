@@ -9,6 +9,7 @@ tools via ``ctx.headers``). On failure it returns an RFC 9449-shaped ``401``.
 
 from __future__ import annotations
 
+import hmac
 import json
 from dataclasses import dataclass, field
 from typing import Any
@@ -75,7 +76,8 @@ class DpopAuthMiddleware:
             await self.app(scope, receive, send)
             return
 
-        headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+        # latin-1 maps every byte to one character, so a hostile header cannot raise here.
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         try:
             principal = self._authenticate(scope, headers)
         except AuthError as exc:
@@ -94,7 +96,11 @@ class DpopAuthMiddleware:
         scheme = scheme.lower()
 
         if self.settings.mode == "bearer":
-            if scheme != "bearer" or credential != self.settings.static_api_key:
+            # Constant-time, on bytes: compare_digest rejects non-ASCII str. encode("latin-1") restores
+            # the bytes as sent. This is hygiene only; a copied key still works.
+            presented = credential.encode("latin-1")
+            expected = self.settings.static_api_key.encode("utf-8")
+            if scheme != "bearer" or not hmac.compare_digest(presented, expected):
                 raise AuthError(ERR_INVALID_TOKEN, "bad or missing static bearer key")
             # Every caller collapses to the same identity: the core weakness.
             return {"auth": "bearer", "client_id": "static", "scope": "payments:read payments:write"}
@@ -105,6 +111,9 @@ class DpopAuthMiddleware:
         proof = headers.get("dpop")
         if not proof:
             raise AuthError(ERR_INVALID_DPOP_PROOF, "missing DPoP proof header")
+        if not credential.isascii():
+            # A JWT is ASCII by construction; token verification raises on anything else.
+            raise AuthError(ERR_INVALID_TOKEN, "access token is not ASCII")
 
         try:
             claims = verify_access_token(credential, audience=self.settings.mcp_url)
