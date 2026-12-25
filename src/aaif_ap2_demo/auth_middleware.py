@@ -10,6 +10,7 @@ tools via ``ctx.headers``). On failure it returns an RFC 9449-shaped ``401``.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass, field
 from typing import Any
 
 from . import crypto, dpop
@@ -19,8 +20,6 @@ from .config import (
     ERR_USE_DPOP_NONCE,
     Settings,
 )
-from dataclasses import dataclass, field
-
 from .nonce import NonceManager
 from .replay_cache import SeenJTICache
 from .tokens import TokenError, verify_access_token
@@ -52,7 +51,7 @@ def decode_principal(value: str | None) -> dict[str, Any] | None:
         return None
     try:
         return json.loads(crypto.b64u_decode(value))
-    except Exception:
+    except Exception:  # noqa: BLE001 - malformed principal means no principal
         return None
 
 
@@ -84,9 +83,7 @@ class DpopAuthMiddleware:
             return
 
         # Forward the resolved principal to the tool layer via a header.
-        new_headers = [
-            (k, v) for k, v in scope.get("headers", []) if k.lower() != PRINCIPAL_HEADER
-        ]
+        new_headers = [(k, v) for k, v in scope.get("headers", []) if k.lower() != PRINCIPAL_HEADER]
         new_headers.append((PRINCIPAL_HEADER, encode_principal(principal).encode()))
         await self.app({**scope, "headers": new_headers}, receive, send)
 
@@ -175,5 +172,5 @@ def _safe_proof_nonce(proof: str) -> str | None:
     try:
         _, payload = proof.split(".")[0], json.loads(crypto.b64u_decode(proof.split(".")[1]))
         return payload.get("nonce")
-    except Exception:
+    except Exception:  # noqa: BLE001 - best-effort read of untrusted input
         return None

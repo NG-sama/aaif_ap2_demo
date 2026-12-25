@@ -98,7 +98,7 @@ def _raise_if_401(resp: httpx2.Response) -> None:
         return
     try:
         payload = resp.json()
-    except Exception:
+    except Exception:  # noqa: BLE001 - a non-JSON 401 body is still a 401
         payload = {}
     raise AuthRejected(
         401,
@@ -132,11 +132,13 @@ async def open_session(
                 auth = DPoPAuth(key, token["access_token"])
 
         http_client = httpx2.AsyncClient(auth=auth, timeout=30)
-        async with http_client:
-            async with streamable_http_client(settings.mcp_url, http_client=http_client) as (read, write):
-                async with ClientSession(read, write) as session:
-                    await session.initialize()
-                    yield session
+        async with (
+            http_client,
+            streamable_http_client(settings.mcp_url, http_client=http_client) as (read, write),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            yield session
     except Exception as exc:  # includes the anyio ExceptionGroup from the task group
         if _contains_connect_error(exc):
             raise ServerUnreachable(f"cannot reach {settings.base_url} - {hint}") from exc

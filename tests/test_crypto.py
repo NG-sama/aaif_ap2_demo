@@ -30,7 +30,7 @@ def test_jws_sign_verify_roundtrip():
 
 def test_jws_verify_rejects_tampered_payload():
     key = crypto.generate_ec_keypair()
-    h, p, s = crypto.jws_sign({"alg": "ES256"}, {"amount": 1}, key).split(".")
+    h, _p, s = crypto.jws_sign({"alg": "ES256"}, {"amount": 1}, key).split(".")
     forged_payload = crypto.b64u_encode(b'{"amount":1000000}')
     try:
         crypto.jws_verify(f"{h}.{forged_payload}.{s}", key.public_key())

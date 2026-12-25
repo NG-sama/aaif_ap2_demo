@@ -9,7 +9,6 @@ receipt names the exact key (``jkt``) that proved possession.
 from __future__ import annotations
 
 import anyio
-
 from _harness import Reporter, Server, settings_for
 
 from aaif_ap2_demo.client_auth import DPoPAuth, obtain_token

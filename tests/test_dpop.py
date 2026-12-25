@@ -54,9 +54,7 @@ def test_ath_binding():
     key = crypto.generate_ec_keypair()
     proof = dpop.create_proof(key, HTM, HTU, access_token="token-A")
     # correct
-    dpop.verify_proof(
-        proof, htm=HTM, htu=HTU, replay_cache=_cache(), expected_ath=crypto.access_token_hash("token-A")
-    )
+    dpop.verify_proof(proof, htm=HTM, htu=HTU, replay_cache=_cache(), expected_ath=crypto.access_token_hash("token-A"))
     # wrong token
     with pytest.raises(dpop.InvalidProof):
         dpop.verify_proof(
@@ -68,9 +66,7 @@ def test_missing_nonce_raises_use_dpop_nonce():
     key = crypto.generate_ec_keypair()
     proof = dpop.create_proof(key, HTM, HTU)  # no nonce
     with pytest.raises(dpop.UseDPoPNonce):
-        dpop.verify_proof(
-            proof, htm=HTM, htu=HTU, replay_cache=_cache(), require_nonce=True, current_nonce="srv-nonce"
-        )
+        dpop.verify_proof(proof, htm=HTM, htu=HTU, replay_cache=_cache(), require_nonce=True, current_nonce="srv-nonce")
 
 
 def test_correct_nonce_accepted():
@@ -85,7 +81,7 @@ def test_correct_nonce_accepted():
 def test_symmetric_alg_rejected():
     key = crypto.generate_ec_keypair()
     good = dpop.create_proof(key, HTM, HTU)
-    header_b64, rest = good.split(".", 1)
+    _header_b64, rest = good.split(".", 1)
     tampered_header = crypto.b64u_encode(b'{"typ":"dpop+jwt","alg":"none","jwk":{}}')
     with pytest.raises(dpop.InvalidProof):
         dpop.verify_proof(f"{tampered_header}.{rest}", htm=HTM, htu=HTU, replay_cache=_cache())

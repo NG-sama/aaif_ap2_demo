@@ -10,7 +10,6 @@ money and the audit trail cannot tell the two apart. This is MCP-T1
 from __future__ import annotations
 
 import anyio
-
 from _harness import Reporter, Server, settings_for
 
 from aaif_ap2_demo.client_auth import BearerAuth

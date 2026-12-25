@@ -81,9 +81,7 @@ def jwk_thumbprint(jwk: dict[str, str]) -> str:
     ``{"crv","kty","x","y"}``. This value is the ``jkt`` that binds an access
     token to a key (RFC 9449 section 6.1).
     """
-    canonical = _json_compact(
-        {"crv": jwk["crv"], "kty": jwk["kty"], "x": jwk["x"], "y": jwk["y"]}
-    )
+    canonical = _json_compact({"crv": jwk["crv"], "kty": jwk["kty"], "x": jwk["x"], "y": jwk["y"]})
     return b64u_encode(hashlib.sha256(canonical).digest())
 
 

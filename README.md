@@ -26,6 +26,10 @@ uv run python scenarios/run_all.py
 
 # unit tests (crypto / dpop / tokens, incl. an RFC 9449 known-answer)
 uv run pytest -q
+
+# lint and formatting
+uv run ruff check
+uv run ruff format --check
 ```
 
 Poke at it by hand — `call` / `list-tools` need `serve` running in **another

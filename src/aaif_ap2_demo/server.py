@@ -189,7 +189,7 @@ def _token_route(settings: Settings, state: AuthState):
         current_nonce = state.nonces.current()
         try:
             body = await request.json()
-        except Exception:
+        except Exception:  # noqa: BLE001 - a missing or bad body falls back to defaults
             body = {}
         client_id = str(body.get("client_id") or "toy-agent")
         scope = str(body.get("scope") or f"{READ_SCOPE} {WRITE_SCOPE}")
@@ -273,7 +273,7 @@ def _dpop_error(code: str, description: str, status: int, *, nonce: str | None =
 def _peek_nonce(proof: str) -> str | None:
     try:
         return json.loads(crypto.b64u_decode(proof.split(".")[1])).get("nonce")
-    except Exception:
+    except Exception:  # noqa: BLE001 - best-effort read of untrusted input
         return None
 
 

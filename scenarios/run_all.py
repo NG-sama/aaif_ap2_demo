@@ -1,6 +1,6 @@
 """Run every scenario in order and print a summary table.
 
-    uv run python scenarios/run_all.py
+uv run python scenarios/run_all.py
 """
 
 from __future__ import annotations

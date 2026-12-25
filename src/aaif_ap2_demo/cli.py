@@ -1,8 +1,8 @@
 """``dpop-demo`` command-line entry point.
 
-    dpop-demo serve   [--mode bearer|dpop] [--port N] [--ttl SECONDS]
-    dpop-demo call     <tool> [--mode ...] [--arg k=v ...] [--json '{...}']
-    dpop-demo list-tools [--mode ...]
+dpop-demo serve   [--mode bearer|dpop] [--port N] [--ttl SECONDS]
+dpop-demo call     <tool> [--mode ...] [--arg k=v ...] [--json '{...}']
+dpop-demo list-tools [--mode ...]
 """
 
 from __future__ import annotations
