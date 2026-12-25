@@ -121,7 +121,6 @@ class DpopAuthMiddleware:
             raise AuthError(ERR_INVALID_TOKEN, str(exc)) from exc
 
         htu = self._reconstruct_url(scope, headers)
-        current_nonce = self.nonces.current()
         try:
             jkt = dpop.verify_proof(
                 proof,
@@ -130,15 +129,11 @@ class DpopAuthMiddleware:
                 replay_cache=self.replay_cache,
                 leeway=self.settings.proof_leeway,
                 expected_ath=crypto.access_token_hash(credential),
-                require_nonce=self.settings.require_nonce,
-                current_nonce=current_nonce,
+                accepts_nonce=self.nonces.accepts if self.settings.require_nonce else None,
             )
         except dpop.UseDPoPNonce as exc:
-            # Only challenge if the presented nonce is not one we still accept.
-            proof_nonce = _safe_proof_nonce(proof)
-            if self.settings.require_nonce and not self.nonces.accepts(proof_nonce):
-                raise AuthError(ERR_USE_DPOP_NONCE, str(exc), nonce=current_nonce) from exc
-            raise AuthError(ERR_INVALID_DPOP_PROOF, str(exc)) from exc
+            # Read the nonce now, not before the check: a rotation may have happened since.
+            raise AuthError(ERR_USE_DPOP_NONCE, str(exc), nonce=self.nonces.current()) from exc
         except dpop.DPoPError as exc:
             raise AuthError(exc.code, str(exc)) from exc
 
@@ -175,11 +170,3 @@ class DpopAuthMiddleware:
         body = json.dumps({"error": exc.code, "error_description": exc.description}).encode()
         await send({"type": "http.response.start", "status": 401, "headers": resp_headers})
         await send({"type": "http.response.body", "body": body})
-
-
-def _safe_proof_nonce(proof: str) -> str | None:
-    try:
-        _, payload = proof.split(".")[0], json.loads(crypto.b64u_decode(proof.split(".")[1]))
-        return payload.get("nonce")
-    except Exception:  # noqa: BLE001 - best-effort read of untrusted input
-        return None

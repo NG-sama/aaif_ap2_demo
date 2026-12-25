@@ -76,7 +76,9 @@ flowchart TD
    cannot be paired with token B.
 4. **The nonce is the server pinning freshness itself** instead of trusting the
    client clock — a `401 use_dpop_nonce` + `DPoP-Nonce` header, then one retry
-   (`obtain_token` and `DPoPAuth` both handle it transparently).
+   (`obtain_token` and `DPoPAuth` both handle it transparently). The nonce rotates
+   every 5 minutes. The previous one still passes until the next rotation; anything
+   older gets a new challenge (`nonce.py`).
 5. **Short TTL does most of the risk reduction on its own.** Even without the
    key-binding, a 30-second token is a small window. Binding + TTL together are
    what make a leak a non-event.
