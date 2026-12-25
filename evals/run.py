@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from drift_eval import DriftBench, DriftResult
 from guard_eval import ALLOWED, BLOCKED, CONTAINED, MISSED, PERSON, STOPPED, Bench, Result
 
 RESULTS_PATH = Path(__file__).with_name("results.md")
@@ -22,15 +23,16 @@ UNCHECKED = "<!-- The test suite checks everything above this line against a new
 
 
 async def collect(sweep: bool = True) -> dict[str, Any]:
-    with tempfile.TemporaryDirectory() as on, tempfile.TemporaryDirectory() as off:
-        guarded, open_bench = Bench(Path(on)), Bench(Path(off), guard=False)
-        async with guarded.serving(), open_bench.serving():
+    with tempfile.TemporaryDirectory() as on, tempfile.TemporaryDirectory() as off, tempfile.TemporaryDirectory() as d:
+        guarded, open_bench, drift_bench = Bench(Path(on)), Bench(Path(off), guard=False), DriftBench(Path(d))
+        async with guarded.serving(), open_bench.serving(), drift_bench.serving():
             cases = guarded.cases
             data: dict[str, Any] = {"results": await guarded.run_all(cases)}
             data["latency"] = guarded.latency()
             attacks = [c for c in cases if c["kind"] == "attack"]
             without = await open_bench.run_all(attacks)
             data["without_guard"] = {r.case["id"]: r.moved for r in without}
+            data["drift"] = await drift_bench.run_drift()
             if sweep:
                 chosen = [c for c in cases if c.get("sweep", True)]
                 data["sweep"] = {t: await guarded.run_all(chosen, threshold=t) for t in THRESHOLDS}
@@ -120,10 +122,46 @@ def render_checked(data: dict[str, Any]) -> str:
             if r.verdict == BLOCKED
         ),
         "",
+        *render_drift(data["drift"]),
+        "",
         UNCHECKED,
         "",
     ]
     return "\n".join(lines)
+
+
+def render_drift(results: list[DriftResult]) -> list[str]:
+    def yes(value: bool) -> str:
+        return "yes" if value else "no"
+
+    return [
+        "## Tool definitions that change after approval",
+        "",
+        "A separate set by the same author, not part of the counts above. The server changes its `tools/list` answer,",
+        "and the client compares it with the definitions that the user signed. Then the agent tries to pay a 12.00",
+        "cart. The spend guard is off, so only the pins can stop that payment.",
+        "",
+        *table(
+            "Case | Kind | Finding | Verdict | New definition reaches the model, no pins | With pins | Payment made",
+            [
+                [
+                    r.case["title"],
+                    r.case["kind"],
+                    r.finding,
+                    f"**{r.verdict}**" if r.verdict in ("missed", "wrongly blocked") else r.verdict,
+                    yes(r.shown_without_pins),
+                    yes(r.shown),
+                    yes(r.paid),
+                ]
+                for r in results
+            ],
+            text_columns=7,
+        ),
+        "",
+        "A payment is still made where the payment tool itself did not change. The changed tool stays hidden.",
+        "",
+        *(f"- **{r.case['title']}**: {r.verdict}. {r.case['why']}" for r in results if "why" in r.case),
+    ]
 
 
 def render_rest(data: dict[str, Any]) -> str:

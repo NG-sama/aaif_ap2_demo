@@ -29,6 +29,7 @@ htmlcov/
 guard-audit.log
 # Spend ledger, and the journal files SQLite puts next to it
 guard-ledger.db*
+guard-tool-pins.db*
 *.log
 
 # --- Editors / OS ---

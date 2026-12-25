@@ -15,6 +15,11 @@ uv run dpop-demo audit verify --head head.jws    # also finds lines cut off the 
 uv run dpop-demo audit report --json
 ```
 
+With `GUARD_TOOL_PINS=1` the demo client adds lines to the same file. A `tools/list` line with
+`deny` means that tools differ from what the user signed, with one reason per tool (at most 15).
+It is written when the differences are first seen in a session. Each refused call gets its own
+line under the tool's name. The user's approval is a signed statement in the pin file, not a line here.
+
 ## Encoding
 
 1. A record is JSON with sorted keys, no spaces, and everything outside printable

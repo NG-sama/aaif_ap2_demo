@@ -91,6 +91,12 @@ class Settings:
     # One signed line per decision, with the guard on or off. A payment needs its line on disk first.
     audit_log_path: Path = field(default_factory=lambda: Path(_s("AUDIT_LOG_PATH", str(REPO_ROOT / "guard-audit.log"))))
 
+    # The client's side of the guard: offer the agent only tools whose definition the user signed. Off by default.
+    tool_pins_enabled: bool = field(default_factory=lambda: _b("GUARD_TOOL_PINS", False))
+    tool_pins_path: Path = field(
+        default_factory=lambda: Path(_s("GUARD_TOOL_PINS_PATH", str(REPO_ROOT / "guard-tool-pins.db")))
+    )
+
     _base_url_override: str | None = field(default_factory=lambda: os.environ.get("DPOP_BASE_URL"))
 
     @property

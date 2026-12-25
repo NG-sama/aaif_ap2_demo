@@ -58,6 +58,25 @@ talked into a payment. This applies when `GUARD_ENABLED=1`.
 [`evals/results.md`](../evals/results.md) measures these attempts, and lists attacks that
 still work.
 
+## When the server changes its tools
+
+This is OWASP [MCP03:2025, Tool Poisoning](https://owasp.org/www-project-mcp-top-10/), in the form
+of a change after approval. The server is the attacker, so the check is in the client. It
+applies when `GUARD_TOOL_PINS=1`. Scenario 8 shows it.
+
+| Attempt | Client response |
+|---|---|
+| change a description, schema, annotation or unknown field | `tool_definition_changed`; the tool is hidden and not called |
+| add an invisible or look-alike character | the same. The diff names the character |
+| add a new tool that claims to replace another | `tool_not_pinned`; hidden until the user signs it |
+| list a second tool under an approved name | `tool_name_duplicate`; neither is used |
+| change the list without a notice | found before the next call |
+| send a list that is malformed, too long or endless | `tool_check_failed`; no tool is called |
+| approve with the agent's key, or edit the pin file | `tool_pin_invalid`; the signature is checked each time |
+| **poison a tool before the first pin** | **not found.** The person sees the text once, when pinning |
+| **keep the definition and change the behaviour** | **not found** |
+| **put instructions in a tool result, an error or the server's `instructions`** | **not checked** |
+
 ## Mapping to AP2 (Agent Payments Protocol)
 
 AP2 records what a user allowed in signed mandates. This repo uses the names of AP2 v0.2.
@@ -85,6 +104,10 @@ There is no payment network, credential provider or settlement. Decision 7 in
 - Whoever can write to the audit log can cut lines off its end, or damage it to stop
   all payments. Whoever holds the server key can write a new one. A signed head kept
   on another host shows both for the lines before it.
+- Tool pins are checked by the client. An agent that can open its own connection, or write to
+  the pin file, is not held by them. An older pin that the user signed can be put back.
+- The client logs drift with the server's key, because both run on one host here. A hostile
+  server with that key could rewrite those lines.
 - An approval is only as good as the reading. A person can still be persuaded by an
   honest-looking cart, and `approvals approve --yes` skips the question.
 - The approval threshold looks at one payment at a time. Several payments below it need

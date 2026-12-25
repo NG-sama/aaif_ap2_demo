@@ -33,6 +33,7 @@ class Server:
     mode: str
     env: dict[str, str] = field(default_factory=dict)
     port: int = field(default_factory=free_port)
+    script: str | None = None  # serve with this file instead of `dpop-demo serve`
     _proc: subprocess.Popen | None = None
     _tmp: tempfile.TemporaryDirectory | None = None
 
@@ -53,8 +54,9 @@ class Server:
             "AUDIT_LOG_PATH": os.path.join(self._tmp.name, "audit.log"),
             **self.env,
         }
+        serve = [self.script] if self.script else ["-m", "aaif_ap2_demo.cli", "serve", "--mode", self.mode]
         self._proc = subprocess.Popen(
-            [sys.executable, "-m", "aaif_ap2_demo.cli", "serve", "--mode", self.mode],
+            [sys.executable, *serve],
             cwd=REPO_ROOT,
             env=environ,
             stdout=subprocess.DEVNULL,

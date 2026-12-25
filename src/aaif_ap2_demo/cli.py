@@ -6,6 +6,7 @@ dpop-demo list-tools [--mode ...]
 dpop-demo mandate  create|show|verify
 dpop-demo approvals list|show|approve|deny
 dpop-demo audit    verify|report|head
+dpop-demo tools    pin|status|diff|approve
 """
 
 from __future__ import annotations
@@ -17,8 +18,9 @@ import os
 import sys
 
 from .config import load_settings
-from .guard import approvals_cli, audit_cli
+from .guard import approvals_cli, audit_cli, tools_cli
 from .guard import cli as mandate_cli
+from .guard.tool_pins import PinError
 
 
 def _apply_env(args: argparse.Namespace) -> None:
@@ -66,6 +68,7 @@ def main(argv: list[str] | None = None) -> None:
     mandate_cli.add_parser(sub)
     approvals_cli.add_parser(sub)
     audit_cli.add_parser(sub)
+    tools_cli.add_parser(sub)
 
     args = parser.parse_args(argv)
     if args.command == "mandate":
@@ -78,6 +81,9 @@ def main(argv: list[str] | None = None) -> None:
         audit_cli.run(args)
         return
     _apply_env(args)
+    if args.command == "tools":
+        tools_cli.run(args)
+        return
     settings = load_settings()
 
     if args.command == "serve":
@@ -113,6 +119,8 @@ def _run(coro):
         sys.exit(f"error: {exc}")
     except AuthRejected as exc:
         sys.exit(f"error: server rejected the request -- {exc}")
+    except PinError as exc:
+        sys.exit(f"error: {exc}")
 
 
 if __name__ == "__main__":  # pragma: no cover

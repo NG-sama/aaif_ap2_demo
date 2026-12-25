@@ -59,6 +59,11 @@
 
 - **CoSAI WS4, MCP security**: the threats MCP-T1 to MCP-T12.
   <https://github.com/cosai-oasis/ws4-secure-design-agentic-systems/blob/main/whitepapers/model-context-protocol-security.md>
+- **OWASP MCP Top 10, MCP03:2025 Tool Poisoning**: the threat behind the tool pins.
+  <https://owasp.org/www-project-mcp-top-10/> → `guard/tool_pins.py`.
+- **MCP specification, Tools**: the definition fields and the `list_changed` notice. It says that
+  clients must treat annotations as untrusted unless the server is trusted.
+  <https://modelcontextprotocol.io/specification/2025-06-18/server/tools>
 
 ## Adjacent, not implemented here
 

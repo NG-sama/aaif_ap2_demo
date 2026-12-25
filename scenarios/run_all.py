@@ -20,6 +20,7 @@ SCENARIOS = [
     "05_dpop_token_expiry",
     "06_mandate_over_cap",
     "07_approval_queue",
+    "08_tool_rug_pull",
 ]
 
 

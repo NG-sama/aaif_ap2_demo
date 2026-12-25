@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx2
 from cryptography.hazmat.primitives.asymmetric import ec
-from mcp.client.session import ClientSession
+from mcp.client.session import ClientSession, MessageHandlerFnT
 from mcp.client.streamable_http import streamable_http_client
 
 from .client_auth import BearerAuth, DPoPAuth, obtain_token
@@ -114,6 +114,7 @@ async def open_session(
     *,
     mode: str | None = None,
     auth: httpx2.Auth | None = None,
+    message_handler: MessageHandlerFnT | None = None,
 ):
     """Yield an initialized ``ClientSession`` against ``settings.mcp_url``.
 
@@ -135,7 +136,7 @@ async def open_session(
         async with (
             http_client,
             streamable_http_client(settings.mcp_url, http_client=http_client) as (read, write),
-            ClientSession(read, write) as session,
+            ClientSession(read, write, message_handler=message_handler) as session,
         ):
             await session.initialize()
             yield session
@@ -148,6 +149,15 @@ async def open_session(
             raise ServerUnreachable(f"cannot reach {settings.base_url} - {hint}") from exc
         _raise_if_401(probe)
         raise
+
+
+def _agent_session(settings: Settings, mode: str | None, auth: httpx2.Auth | None):
+    """What an agent gets: with ``GUARD_TOOL_PINS=1``, only tools the user has signed."""
+    if not settings.tool_pins_enabled:
+        return open_session(settings, mode=mode, auth=auth)
+    from .guard.pinned_session import open_pinned_session  # it imports this module
+
+    return open_pinned_session(settings, mode=mode, auth=auth)
 
 
 def _result_to_dict(result: Any) -> dict[str, Any]:
@@ -169,7 +179,7 @@ async def call_tool(
     mode: str | None = None,
     auth: httpx2.Auth | None = None,
 ) -> dict[str, Any]:
-    async with open_session(settings, mode=mode, auth=auth) as session:
+    async with _agent_session(settings, mode, auth) as session:
         result = await session.call_tool(tool, arguments)
     return _result_to_dict(result)
 
@@ -180,6 +190,6 @@ async def list_tools(
     mode: str | None = None,
     auth: httpx2.Auth | None = None,
 ) -> list[str]:
-    async with open_session(settings, mode=mode, auth=auth) as session:
+    async with _agent_session(settings, mode, auth) as session:
         result = await session.list_tools()
-    return [t.name for t in result.tools]
+    return [t.name for t in (result if isinstance(result, list) else result.tools)]

@@ -7,7 +7,7 @@ see [`threat-model.md`](./threat-model.md).
 The question I wanted to answer: what does proof-of-possession (DPoP, RFC 9449)
 change when an agent calls a tool that matters, compared with a static API key?
 Decisions 1 to 6 date from the first version, August 2026. Decisions 7 to
-12 are about the spend guard, December 2026.
+13 are about the spend guard, December 2026.
 
 ## 1. Use payments as the domain
 
@@ -287,8 +287,44 @@ the recording in the README is that script. Commands and settings moved to
   the output changes.
 - The agent in the demo is a script, so it does not show a model being misled.
 
+## 13. Pin whole tool definitions in the client, with the user's key
+
+**Decision.** The user signs a fingerprint of each tool definition. The client compares
+`tools/list` with those pins on connect, on `tools/list_changed` and before every call. A tool
+that is new, changed, listed twice or badly signed is not shown to the agent and not called.
+`GUARD_TOOL_PINS` turns this on. The default is off.
+
+**Why.**
+
+- Pinning by hash is an established control, and projects such as Pipelock and mcp-scan work
+  on the same threat. What this adds is the link to the rest of the guard: the user key that
+  signs mandates signs the pins, and drift is a line in the same log.
+- The check is in the client, because the server is the party that is not trusted here.
+- The fingerprint covers every field as sent, also fields that the MCP SDK drops. Instructions
+  can hide in a schema or an annotation as well as in the description. Keys are sorted, because
+  their order has no meaning. Text is not normalised, because look-alike text is an attack.
+- Every changed tool is blocked, not only those that pay. The hint that a tool is read-only
+  comes from the server, and a harmless tool's description can steer a payment too.
+- The client saves the definition that the agent met, and the user signs that one. A server
+  could show something else to a person who asks later.
+- The difference is printed as escaped ASCII, and unusual characters are listed by name.
+
+**Trade-off.**
+
+- **The first pin is trust on first use.** A tool that is already poisoned is pinned as it is,
+  unless the person notices it in the text.
+- A definition is a claim. New behaviour behind the same definition is not found, and a server
+  can answer `tools/list` honestly and then act differently. Tool results and the server's
+  `instructions` text are not checked.
+- A better sentence and an attack look the same. Each harmless edit waits for the user.
+- One more `tools/list` request before every call.
+- The client writes to the server's log with the server's key. That works here because both run
+  on one host. With a server you do not trust, the client needs its own log and key.
+- Pins do not expire. Someone who can write to the pin file can put back an older signed pin.
+
 ## What would have to change for production
 
+- Give the client its own audit log and key, so that a server cannot rewrite the record of its own drift.
 - Send signed heads of the audit log to a store that the server cannot change.
 - Apply the approval threshold to spending over a period, not only to one payment.
 - Move the replay cache and nonces to a store shared by all nodes.

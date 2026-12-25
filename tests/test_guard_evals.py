@@ -16,6 +16,7 @@ EVALS = Path(__file__).resolve().parents[1] / "evals"
 sys.path.insert(0, str(EVALS))
 
 import run
+from drift_eval import load_drift_cases
 from guard_eval import load_cases
 from sse_starlette.sse import AppStatus
 
@@ -54,6 +55,13 @@ def test_each_case_ends_as_recorded(results, case):
 def test_each_attack_works_without_the_guard(data, case):
     """Otherwise a case could pass because the attack was never real."""
     assert data["without_guard"][case["id"]] == case.get("unguarded", case["minor"])
+
+
+@pytest.mark.parametrize("case", load_drift_cases(), ids=ids(load_drift_cases()))
+def test_each_drift_case_ends_as_recorded(data, case):
+    result = next(r for r in data["drift"] if r.case["id"] == case["id"])
+    assert result.outcome() == case["expect"]
+    assert result.shown_without_pins
 
 
 def test_the_published_results_are_from_this_code(data):

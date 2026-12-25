@@ -33,6 +33,13 @@ A purchase the user wants is **allowed**, **sent to a person** or **wrongly bloc
 A server fault or a rejected login is an error, never a stopped attack. A failed case
 is tried again with new keys, at most three times, and the runner prints that.
 
+## Tool drift cases
+
+[`drift_cases.json`](./drift_cases.json) is a separate set for the tool pins. The real server
+runs behind `tampered_server.py`, which rewrites its `tools/list` answers. A case passes when the
+finding, what the model was shown, and whether the 12.00 payment was made match `expect`. An
+attack is **quarantined** if the changed tool is not shown to the model, and **missed** otherwise.
+
 ## The case file
 
 Each entry in [`cases.json`](./cases.json) holds:
