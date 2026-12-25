@@ -1,7 +1,8 @@
 # Approval console
 
 A web service where a person approves or refuses the payments that the [spend guard](../README.md) holds.
-This folder has the API. The web page comes next.
+
+![One held payment: the amount, the cart lines, the reason, and buttons to approve or refuse](../docs/console.png)
 
 ```text
 guard ── reports held payments ──▶ console ◀── signs a decision ── the person's device
@@ -17,9 +18,14 @@ You need Node 24 and pnpm.
 
 ```bash
 pnpm install
-pnpm start      # http://localhost:4000/graphql, data in memory
-pnpm test
+pnpm build
+pnpm start      # http://localhost:4000, data in memory
 ```
+
+Open the page, create a key, and choose "Add sample payments". No guard is needed for that.
+
+To change the page, run `pnpm dev:server` and `pnpm dev:web`, and open http://localhost:5173.
+
 
 | Variable | Default | Use |
 |---|---|---|
@@ -27,7 +33,8 @@ pnpm test
 | `CONSOLE_ORIGIN` | `http://localhost:4000` | The address in the browser. Logins are bound to it. Use `https` in public |
 | `PORT` | `4000` | Where the server listens |
 
-The tests use PGlite, which is PostgreSQL compiled to WebAssembly. To run them on a real, empty server, set
+`pnpm test` builds the page and opens it in Chrome. If Chrome is not installed, set `CHROME_PATH` to a Chromium.
+The API tests use PGlite, which is PostgreSQL compiled to WebAssembly. To run those on a real, empty server, set
 `TEST_DATABASE_URL`.
 
 ## Who can do what
@@ -41,6 +48,8 @@ The tests use PGlite, which is PostgreSQL compiled to WebAssembly. To run them o
 
 - `shared/`: signing and checking, for the browser and the server. `../tests/vectors/` holds statements that
   both this code and the Python guard must accept.
+- `web/`: the page, in React. `text.tsx` handles text that came from an agent.
+- `server/static.ts`: serves the built page, with a policy that allows no code from elsewhere.
 - `server/graphql.ts`: the schema, sessions and the check of the `Origin` header.
 - `server/store.ts`: every rule about requests and decisions.
 - `server/schema.sql`: the tables.

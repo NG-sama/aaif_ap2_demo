@@ -9,10 +9,12 @@
   },
   "packageManager": "pnpm@12.21.0",
   "scripts": {
-    "dev:server": "node --watch server/main.ts",
+    "dev:server": "CONSOLE_ORIGIN=http://localhost:5173 node --watch server/main.ts",
+    "dev:web": "vite",
+    "build": "vite build",
     "start": "node server/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vite build && vitest run"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",
@@ -23,7 +25,14 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "playwright-core": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.1.2",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   }
 }

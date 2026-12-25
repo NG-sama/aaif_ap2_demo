@@ -1,6 +1,8 @@
 import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
 import { openMemory, openPostgres } from "./db.ts";
 import { createApi } from "./graphql.ts";
+import { openPage } from "./static.ts";
 import { Store } from "./store.ts";
 
 const port = Number(process.env.PORT ?? 4000);
@@ -10,6 +12,7 @@ if (!url) console.warn("DATABASE_URL is not set. Data stays in memory and is gon
 
 const db = url ? await openPostgres(url) : await openMemory();
 const api = createApi(new Store(db, origin), origin);
+const page = await openPage(fileURLToPath(new URL("../dist", import.meta.url)));
 const MAX_BODY_BYTES = 8_000_000; // 100 requests with 64 KB of cart lines each, and some room
 
 const server = createServer((request, response) => {
@@ -17,7 +20,9 @@ const server = createServer((request, response) => {
     response.writeHead(413).end();
     return;
   }
-  void api(request, response);
+  const path = request.url?.split("?")[0] ?? "/";
+  if (path === "/graphql") void api(request, response);
+  else page(path, request, response);
 });
 server.listen(port, () => console.log(`console on ${origin}`));
 
