@@ -21,7 +21,7 @@
   Shape of the access token (`iss`, `aud`, `exp`, `scope`, `cnf`, `typ:at+jwt`).
 - **RFC 9700 — Best Current Practice for OAuth 2.0 Security.**
   <https://datatracker.ietf.org/doc/html/rfc9700>
-  Cited in `MCP-Security.md`; §2.2 covers sender-constraining tokens (DPoP / mTLS)
+  §2.2 covers sender-constraining tokens (DPoP / mTLS)
   and why bearer tokens are a standing liability.
 - **RFC 9728 — OAuth 2.0 Protected Resource Metadata.**
   <https://datatracker.ietf.org/doc/html/rfc9728>
@@ -39,28 +39,29 @@
 
 ## Model Context Protocol
 
-- **MCP roadmap** (the source of the note): <https://blog.modelcontextprotocol.io/posts/mcp-roadmap/>
+- **MCP roadmap**: <https://blog.modelcontextprotocol.io/posts/mcp-roadmap/>
   — "Agent Identity & Enterprise Security" workstream names DPoP + Workload
   Identity Federation explicitly.
 - **MCP Authorization specification**: <https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization>
 - **MCP Python SDK** (`mcp` 2.x, `MCPServer` = the old `FastMCP`):
   <https://github.com/modelcontextprotocol/python-sdk>
 
-## Context from personal notes
+## Agent Payments Protocol (AP2)
 
-- *Agent Identity and Authorization* — the personal note this prototype comes
-  from. The "three failure modes" table and the AP2 Mandate model.
-- *MCP-Security* — notes on CoSAI WS4, MCP-T1..T12.
-  <https://github.com/cosai-oasis/ws4-secure-design-agentic-systems/blob/main/model-context-protocol-security.md>
-- *WS4 secure agentic design* — MCP-T1 in the top-12; "strong agent identity" as
-  the control.
-- *MCP tools 101* — MCP tool/transport basics.
+- **AP2 v0.2, Payment Mandate**: names and meanings of the constraints in `guard/policy.py`.
+  <https://github.com/google-agentic-commerce/AP2/blob/main/docs/ap2/payment_mandate.md>
+- **Schema of the open Payment Mandate**:
+  <https://github.com/google-agentic-commerce/AP2/blob/main/code/sdk/schemas/ap2/open_payment_mandate.json>
+- This repo is not an AP2 implementation. The mapping, and the v0.1 names, are in
+  [`threat-model.md`](./threat-model.md).
 
-## Adjacent, referenced by the note (not implemented here)
+## Threats
 
-- **Google AP2** — Agent Payments Protocol: <https://goo.gle/ap2> · Intent
-  Mandate / Cart Mandate schemas.
-- **Okta Agent SSO** — short-lived tokens for agents as first-class directory
-  identities.
-- **Cloudflare MCP Portal / WriteGuard** — risk-tiered policy layer in front of
-  MCP servers: <https://blog.cloudflare.com/mcp-portal-writeguard-private-beta/>
+- **CoSAI WS4, MCP security**: the threats MCP-T1 to MCP-T12.
+  <https://github.com/cosai-oasis/ws4-secure-design-agentic-systems/blob/main/whitepapers/model-context-protocol-security.md>
+
+## Adjacent, not implemented here
+
+- **Okta Agent SSO**: short-lived tokens for agents as directory identities.
+- **Cloudflare MCP Portal and WriteGuard**: a policy layer in front of MCP servers.
+  <https://blog.cloudflare.com/mcp-portal-writeguard-private-beta/>

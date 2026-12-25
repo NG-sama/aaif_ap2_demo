@@ -1,11 +1,10 @@
-# Threat model & how it maps to the notes
+# Threat model
 
 ## MCP-T1 — Improper authentication & identity
 
-Personal notes on **CoSAI WS4** (*MCP-Security*, *WS4 secure agentic design*)
-define **MCP-T1** and list it in the top-12, with **"strong agent identity
-(cryptographic workload identity)"** as the recommended control. The five
-scenarios below are MCP-T1 seen from both sides:
+**MCP-T1** is the first of the twelve threat categories in the CoSAI WS4 paper on MCP security
+(see [`references.md`](./references.md)). The control used here is strong agent identity:
+a key the agent proves on each request. Scenarios 1 to 5 show MCP-T1 from both sides:
 
 | Scenario | Attacker capability | Server response | MCP-T1 facet |
 |---|---|---|---|
@@ -59,24 +58,21 @@ talked into a payment. This applies when `GUARD_ENABLED=1`.
 [`evals/results.md`](../evals/results.md) measures these attempts, and lists attacks that
 still work.
 
-## Mapping to AP2 (Google's Agent Payments Protocol)
+## Mapping to AP2 (Agent Payments Protocol)
 
-The note frames AP2's **Mandates** as "the same idea one layer up": a signed,
-bounded, after-the-fact-provable record of who authorised what.
+AP2 records what a user allowed in signed mandates. This repo uses the names of AP2 v0.2.
+An *open* mandate sets limits for later purchases. A *closed* mandate authorises one
+exact purchase. Version 0.1 called these the Intent Mandate and the Cart Mandate, and older
+articles still use those names.
 
-| AP2 concept | Analogue in this prototype |
-|---|---|
-| **Intent Mandate** — signed rules bounding a future action (price caps, timing) | the access token: `scope` + `exp` + `cnf.jkt` bound the agent to a narrow, expiring capability |
-| **Cart Mandate** — unchangeable "what you see is what you pay for" record | `create_cart` freezes line items and returns `items_hash`; `authorize_payment` refuses if `total > max_amount` and signs a receipt over the hash |
-| "who authorised it / does it match intent / who's accountable" | the receipt's `authorized_by.jkt` + `proof_of_possession` flag — verifiable against the AS-issued token's `cnf.jkt` |
+| AP2 v0.2 | Closest part here | Main difference |
+|---|---|---|
+| open Payment Mandate (`mandate.payment.open.1`) | the mandate in `guard/mandate.py` | plain JWS, not SD-JWT. Five AP2 constraints and two of our own |
+| closed Payment Mandate (`mandate.payment.1`) | the approval a person signs over one cart, and the receipt | our own formats. Below the threshold the user signs nothing for the single payment |
+| Checkout Mandates | `create_cart` freezes the lines and returns `items_hash` | no merchant signature, and no `payment.reference` from the payment to the checkout |
 
-The names above are from AP2 v0.1. The mandates in `guard/` use the v0.2 names and
-separate the user's key from the agent's. The server enforces them when the guard is on.
-
-The prototype deliberately stops short of AP2 proper: no delegation chain and no
-payment-network settlement. It shows the
-*mechanism* (key-bound, short-lived, per-request-proven authority) that AP2,
-Okta Agent SSO, and the MCP identity roadmap all build on.
+There is no payment network, credential provider or settlement. Decision 7 in
+[`DECISIONS.md`](./DECISIONS.md) lists the differences in the limits themselves.
 
 ## Residual risk in the toy itself
 

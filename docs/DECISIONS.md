@@ -6,8 +6,8 @@ see [`threat-model.md`](./threat-model.md).
 
 The question I wanted to answer: what does proof-of-possession (DPoP, RFC 9449)
 change when an agent calls a tool that matters, compared with a static API key?
-Decisions 1 to 6 date from the first version, August 2026. Decision 7 starts the
-spend guard, December 2026.
+Decisions 1 to 6 date from the first version, August 2026. Decisions 7 to
+12 are about the spend guard, December 2026.
 
 ## 1. Use payments as the domain
 
@@ -19,8 +19,8 @@ receipt that names the key behind the request.
 harmless. Moving money makes the question concrete: who authorized this, and can
 you prove it afterwards?
 
-**Trade-off.** The AP2 mapping is an analogy, not an implementation. There are no
-separate user and agent keys, no delegation chain and no settlement.
+**Trade-off.** The AP2 mapping is an analogy, not an implementation. There is no
+settlement, and this version had one key for user and agent. Decision 7 separates them.
 
 ## 2. One server, two auth modes
 
@@ -263,10 +263,33 @@ reason codes. `results.md` is written by the runner, and a test fails if it is o
   minutes, and times differ between machines.
 - `pytest` takes about 45 seconds longer.
 
+## 12. Lead with the spend guard, and show it in a demo that checks itself
+
+**Decision.** The README explains the guard first and the DPoP comparison second.
+`scenarios/demo_spend_guard.py` shows one payment allowed, one held and two refused, and
+the recording in the README is that script. Commands and settings moved to
+[`usage.md`](./usage.md).
+
+**Why.**
+
+- Decisions 1 to 6 answer who is calling. The guard builds on that answer, so a reader
+  needs the problem it solves before the mechanism.
+- A demo can go on looking right after the code changes. This one compares each outcome,
+  reason and balance with the expected one, and exits with 1 if any differs.
+- The evaluation table in the README is a copy. A test fails if a row differs from
+  `evals/results.md`.
+
+**Trade-off.**
+
+- The script starts the guard for you, but the server's default stays off (decision 8).
+  A reader who only runs `serve` gets no limits.
+- The recording is a file of about 0.7 MB that nobody checks. It has to be made again when
+  the output changes.
+- The agent in the demo is a script, so it does not show a model being misled.
+
 ## What would have to change for production
 
 - Send signed heads of the audit log to a store that the server cannot change.
-
 - Apply the approval threshold to spending over a period, not only to one payment.
 - Move the replay cache and nonces to a store shared by all nodes.
 - Authenticate clients at `/token`. Today any key holder can request any scope.
