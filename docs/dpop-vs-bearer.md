@@ -90,6 +90,6 @@ flowchart TD
   shared store (the note's "Workload Identity Federation" bullet is about
   exactly this scaling problem).
 - No refresh tokens, no client authentication at `/token`, no revocation list.
-- `authorize_payment` "moves money" in a dict. The receipt is signed but there
+- `authorize_payment` "moves money" in a local SQLite file. The receipt is signed but there
   is no settlement, no counterparty verification — see the AP2 mapping in
   [`threat-model.md`](./threat-model.md).

@@ -90,8 +90,7 @@ this to one node: with several, a proof used on one could be replayed on another
 **Decision.** A mandate is a JWS signed by the user's key. It names the agent's
 key thumbprint and a list of limits. `guard/mandate.py` verifies it and
 `guard/policy.py` decides one payment from the mandate, the request, earlier
-spending and the time. Nothing in the server calls this yet. Today only the
-`dpop-demo mandate` command and the tests use it.
+spending and the time. Decision 8 covers how the server enforces it.
 
 **Why.** The agent can be talked into anything, so its limits must come from a key
 it does not hold. A mandate signed by the agent's own key is refused even if that
@@ -124,10 +123,46 @@ It is also strict, which will block some payments a person would accept:
   ("sufficiently separated in time"). AP2's SDK has a helper based on calendar
   periods, which would allow a payment at 23:59 and another at 00:01.
 
+## 8. Check and record a payment in one transaction, and pay a cart once
+
+**Decision.** `authorize_payment` finds the mandate by the key the caller proved,
+then decides and records the payment inside one SQLite `BEGIN IMMEDIATE`
+transaction. The cart id is the primary key of a payment, so a retry returns the
+first receipt. Payee name and category come from a merchant catalog on the server.
+`GUARD_ENABLED` turns mandate checks on. The default is off.
+
+**Why.**
+
+- Two calls that both read "80 left" can both spend it. Taking the write lock
+  before the read closes that gap, across threads and processes.
+- Before this, repeating a call moved the money again. An agent retries after a
+  timeout, so a retry has to be safe.
+- The agent never names a mandate or describes a merchant. Either would let it
+  choose the rules it is judged by.
+- Off by default keeps the comparison between bearer and DPoP about auth only.
+- In bearer mode every caller is `static`. No key is proven, so no mandate can be
+  matched, and the guard refuses payment there.
+
+**What the agent is told.** An outcome, reason codes and a fixed message, with no
+limit, total or remaining amount. If anything else refuses the cart, the amount
+reasons are left out, so a cart at a blocked merchant cannot test amounts for free.
+A user who wants the agent to know its limits can tell it.
+
+**Trade-off.**
+
+- One writer at a time is a bottleneck, and SQLite on one disk means one host.
+- A refused agent cannot see how much would fit, so it may try again or ask. Codes
+  still tell "too much" from "fine", so many tries can narrow a limit down.
+- One mandate file per agent key. A new mandate replaces the old one and starts a
+  new budget.
+- Carts are still in memory. After a restart an unpaid cart is gone, but a paid one
+  still returns its receipt.
+- Prices with fractions of a cent are now refused. They used to be rounded.
+- `needs_approval` returns `pending`, and nobody can approve it yet.
+
 ## What would have to change for production
 
 - Move the replay cache and nonces to a store shared by all nodes.
 - Authenticate clients at `/token`. Today any key holder can request any scope.
 - Add TLS, and keep private keys out of plain files on disk.
-- Enforce mandates in the server, and keep the user key where the agent cannot
-  read it. In this demo both keys are files in `.dev-keys/`.
+- Turn the guard on by default, and keep the user key where the agent cannot read it. In this demo both keys are files in `.dev-keys/`.

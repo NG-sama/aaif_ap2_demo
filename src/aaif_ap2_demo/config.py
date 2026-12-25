@@ -68,6 +68,22 @@ class Settings:
 
     issuer: str = field(default_factory=lambda: _s("DPOP_ISSUER", "https://toy-as.example"))
 
+    # Spend guard. Off by default so the auth comparison runs without a mandate.
+    guard_enabled: bool = field(default_factory=lambda: _b("GUARD_ENABLED", False))
+
+    # Thumbprints of the user keys whose mandates count, comma separated. Empty trusts nobody.
+    guard_trusted_issuers: tuple[str, ...] = field(
+        default_factory=lambda: tuple(t.strip() for t in _s("GUARD_TRUSTED_ISSUERS", "").split(",") if t.strip())
+    )
+
+    # One file per agent key: <thumbprint>.jws
+    guard_mandate_dir: Path = field(
+        default_factory=lambda: Path(_s("GUARD_MANDATE_DIR", str(DEV_KEYS_DIR / "mandates")))
+    )
+
+    # Records every payment, with the guard on or off. Deleting it forgets all spending.
+    ledger_path: Path = field(default_factory=lambda: Path(_s("GUARD_LEDGER_PATH", str(REPO_ROOT / "guard-ledger.db"))))
+
     _base_url_override: str | None = field(default_factory=lambda: os.environ.get("DPOP_BASE_URL"))
 
     @property

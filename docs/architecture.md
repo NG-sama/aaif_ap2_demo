@@ -10,7 +10,8 @@ Everything runs in one process behind one ASGI app. The only moving parts are:
 | Crypto core | `crypto.py`, `dpop.py`, `tokens.py` | JWS/ES256, JWK + RFC 7638 thumbprint, DPoP proof create/verify, access-token mint/verify. Hand-rolled on `cryptography` so the wire format is visible. |
 | Replay cache / nonce | `replay_cache.py`, `nonce.py` | `jti` seen-set; rotating server `DPoP-Nonce`. |
 | Client | `client_auth.py`, `mcp_client.py` | `httpx2.Auth` implementations: fresh proof per request, automatic nonce retry. |
-| Spend guard (not wired in yet) | `guard/mandate.py`, `guard/policy.py` | Create and verify user-signed mandates; decide allow, needs approval or deny for one payment. |
+| Payment desk | `payments.py` | Sandbox merchant catalog, frozen carts, and the pay-once flow behind the tools. |
+| Spend guard (`GUARD_ENABLED=1`) | `guard/` | `mandate.py` verifies user-signed mandates, `policy.py` decides one payment, `ledger.py` records spending in SQLite, `enforce.py` finds the caller's mandate and words the refusal. |
 
 ```mermaid
 flowchart LR
@@ -79,6 +80,27 @@ sequenceDiagram
     Note over M: replay the same proof → jti in cache → 401 invalid_dpop_proof<br/>steal token, no key → thumbprint mismatch → 401 invalid_token<br/>wait out TTL → 401 invalid_token (expired)
 ```
 
+## Sequence — paying a cart with the guard on
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant S as authorize_payment
+    participant G as guard
+    participant L as SQLite ledger
+    S->>L: is this cart already paid by this caller?
+    L-->>S: yes: return the first receipt, stop
+    S->>G: find the mandate for the proven jkt, verify it
+    S->>L: BEGIN IMMEDIATE (one writer at a time)
+    L->>G: spending so far + frozen cart + time
+    G-->>L: allow / needs_approval / deny
+    L->>L: allow: record the payment and receipt, COMMIT
+    L-->>S: receipt, or a refusal with nothing recorded
+```
+
+A committed row is the payment. Balances are computed from the same rows. With the
+guard off, the mandate steps are skipped and the ledger still pays each cart once.
+
 ## Where the principal comes from
 
 The MCP server never re-does auth. The middleware resolves a principal and
@@ -88,5 +110,5 @@ tools). `whoami` echoes it; `authorize_payment` embeds `jkt` in the signed
 receipt, which is the "provable attribution" the source note asks for.
 
 See [`dpop-vs-bearer.md`](./dpop-vs-bearer.md) for the property-by-property
-comparison and [`threat-model.md`](./threat-model.md) for how the five
+comparison and [`threat-model.md`](./threat-model.md) for how the
 scenarios map to MCP-T1 and to AP2's Mandate model.

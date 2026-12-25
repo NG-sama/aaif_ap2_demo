@@ -18,6 +18,7 @@ SCENARIOS = [
     "03_dpop_stolen_token",
     "04_dpop_replayed_proof",
     "05_dpop_token_expiry",
+    "06_mandate_over_cap",
 ]
 
 

@@ -1,0 +1,122 @@
+"""The SQLite spend ledger: what has been paid, for which cart, under which mandate.
+
+Deciding a payment and recording it happen in one ``BEGIN IMMEDIATE`` transaction.
+SQLite lets one writer in at a time, across threads and processes, so a second
+payment cannot read the spending until the first one is on disk. The cart id is
+the primary key, so a cart can be paid once.
+
+A payment exists if and only if its row is committed. Balances are derived from
+the same rows, so they cannot disagree with the spending limits.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from collections.abc import Callable
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .policy import Decision, Outcome, Reason, SpendState
+
+LOCK_TIMEOUT_SECONDS = 5
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS payments (
+    cart_id      TEXT PRIMARY KEY,
+    payer        TEXT NOT NULL,
+    mandate_id   TEXT,              -- NULL when the guard was off
+    amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+    paid_at      INTEGER NOT NULL,
+    receipt      TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS payments_by_mandate ON payments (mandate_id);
+"""
+
+
+@dataclass(frozen=True)
+class Payment:
+    cart_id: str
+    payer: str  # the key thumbprint, or the static client id in bearer mode
+    mandate_id: str | None
+    amount_minor: int
+
+
+@dataclass(frozen=True)
+class Settlement:
+    decision: Decision
+    receipt: dict[str, Any] | None = None  # set exactly when the cart is paid
+    repeated: bool = False  # paid by an earlier call; no money moved now
+
+
+class Ledger:
+    """Raises ``sqlite3.Error`` if storage fails. No payment is recorded then."""
+
+    def __init__(self, path: Path):
+        self._path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(self._connect()) as db:
+            db.executescript(_SCHEMA)
+
+    def settle(
+        self,
+        payment: Payment,
+        *,
+        decide: Callable[[SpendState, int], Decision],
+        make_receipt: Callable[[int], dict[str, Any]],
+    ) -> Settlement:
+        """Decide and record one payment atomically. Only an ALLOW is recorded."""
+        with closing(self._connect()) as db:
+            # IMMEDIATE takes the write lock before the read. Closing without COMMIT rolls back.
+            db.execute("BEGIN IMMEDIATE")
+            if earlier := _earlier(db, payment.cart_id, payment.payer):
+                return earlier
+            now = int(time.time())  # read after any wait for the lock
+            decision = decide(_spend_state(db, payment.mandate_id), now)
+            if decision.outcome is not Outcome.ALLOW:
+                return Settlement(decision)
+            receipt = make_receipt(now)
+            db.execute(
+                "INSERT INTO payments VALUES (?, ?, ?, ?, ?, ?)",
+                (payment.cart_id, payment.payer, payment.mandate_id, payment.amount_minor, now, json.dumps(receipt)),
+            )
+            db.execute("COMMIT")
+            return Settlement(decision, receipt)
+
+    def earlier_settlement(self, cart_id: str, payer: str) -> Settlement | None:
+        """The result of an earlier payment of this cart, or None if it is unpaid."""
+        with closing(self._connect()) as db:
+            return _earlier(db, cart_id, payer)
+
+    def spend_state(self, mandate_id: str) -> SpendState:
+        with closing(self._connect()) as db:
+            return _spend_state(db, mandate_id)
+
+    def total_paid_minor(self) -> int:
+        with closing(self._connect()) as db:
+            return db.execute("SELECT COALESCE(SUM(amount_minor), 0) FROM payments").fetchone()[0]
+
+    def _connect(self) -> sqlite3.Connection:
+        # One connection per operation: tools run in worker threads. autocommit=True
+        # stops the sqlite3 module from opening transactions of its own.
+        return sqlite3.connect(self._path, timeout=LOCK_TIMEOUT_SECONDS, autocommit=True)
+
+
+def _earlier(db: sqlite3.Connection, cart_id: str, payer: str) -> Settlement | None:
+    row = db.execute("SELECT payer, receipt FROM payments WHERE cart_id = ?", (cart_id,)).fetchone()
+    if row is None:
+        return None
+    if row[0] != payer:  # do not hand one caller's receipt to another
+        return Settlement(Decision(Outcome.DENY, (Reason("cart_already_paid", "paid by another caller"),)))
+    return Settlement(Decision(Outcome.ALLOW), json.loads(row[1]), repeated=True)
+
+
+def _spend_state(db: sqlite3.Connection, mandate_id: str | None) -> SpendState:
+    spent, uses, last = db.execute(
+        "SELECT COALESCE(SUM(amount_minor), 0), COUNT(*), MAX(paid_at) FROM payments WHERE mandate_id = ?",
+        (mandate_id,),
+    ).fetchone()
+    return SpendState(spent_minor=spent, uses=uses, last_used_at=last)

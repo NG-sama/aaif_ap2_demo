@@ -13,7 +13,8 @@ The **same** toy MCP payments server runs in one of two modes:
 - `dpop` — issues short-lived access tokens bound to a client key thumbprint,
   and requires a fresh per-request DPoP proof (RFC 9449)
 
-Five runnable scenarios show the difference. Domain: **payments**, an AP2-flavoured
+Five runnable scenarios show the difference. A sixth adds a spend guard: limits the
+user signs, enforced by the server. Domain: **payments**, an AP2-flavoured
 toy (`get_balance`, `create_cart`, `authorize_payment`, `whoami`).
 
 ## Quickstart
@@ -41,7 +42,7 @@ uv run dpop-demo serve --mode dpop --port 8080
 
 # terminal 2
 uv run dpop-demo call whoami --mode dpop --port 8080
-uv run dpop-demo call create_cart --mode dpop --port 8080 --json '{"items":[{"sku":"book","price":12,"qty":2}]}'
+uv run dpop-demo call create_cart --mode dpop --port 8080 --json '{"payee_id":"m1","items":[{"sku":"book","price":12,"qty":2}]}'
 uv run dpop-demo call authorize_payment --mode dpop --port 8080 --json '{"cart_id":"<id from above>","max_amount":50}'
 cat audit.log        # jkt recorded per call
 
@@ -52,7 +53,7 @@ uv run dpop-demo call whoami --mode bearer --port 8080
 
 `--port` defaults to 8080; `DPOP_PORT` / `DPOP_BASE_URL` work too.
 
-## The five scenarios
+## The six scenarios
 
 | # | Name | Mode | Shows |
 |---|---|---|---|
@@ -61,12 +62,14 @@ uv run dpop-demo call whoami --mode bearer --port 8080
 | 3 | `03_dpop_stolen_token` | dpop | stolen access token + attacker's own key → `401 invalid_token` (thumbprint mismatch) |
 | 4 | `04_dpop_replayed_proof` | dpop | replayed proof → `401 invalid_dpop_proof` (jti replay); proof reused on another route → `htu` mismatch |
 | 5 | `05_dpop_token_expiry` | dpop | the same token stops working seconds later; re-mint to continue |
+| 6 | `06_mandate_over_cap` | dpop + guard | a genuine agent is refused over the cap, at another merchant and past the total budget; a retry pays once |
 
 ## Spending mandates
 
-A mandate is a set of limits the user signs for one agent key. The server does not
-enforce mandates yet; for now you can create and check them. Amounts are in minor
-units, so `5000` is 50.00 USD.
+A mandate is a set of limits the user signs for one agent key. With
+`GUARD_ENABLED=1` the server checks it on every payment, outside the model. The
+guard is **off by default**, so the first five scenarios compare auth and nothing
+else. Amounts are in minor units, so `5000` is 50.00 USD.
 
 ```bash
 uv run dpop-demo mandate create --currency USD --max 5000 \
@@ -76,8 +79,31 @@ uv run dpop-demo mandate show .dev-keys/mandate.jws     # contents only, no chec
 uv run dpop-demo mandate verify .dev-keys/mandate.jws   # signature, issuer, times, limits
 ```
 
-The names follow AP2 v0.2, but this is not an AP2 implementation. See
-[decision 7](docs/DECISIONS.md) for the differences.
+To enforce it, add `--install`. That writes the mandate where the server looks for
+this agent key, and prints the `GUARD_TRUSTED_ISSUERS` value that trusts your key:
+
+```bash
+uv run dpop-demo mandate create --currency USD --max 5000 --payee "m1=Demo Books" --install
+GUARD_ENABLED=1 GUARD_TRUSTED_ISSUERS=<value printed above> uv run dpop-demo serve
+```
+
+Then create and pay a cart as in the quickstart. The payee is one of the sandbox
+merchants: `m1` Demo Books (5942), `m2` Demo Stationery (5943), `m3` Demo Casino
+(7995). A payment that is not made returns an outcome, reason codes and a message:
+
+```json
+{"outcome": "deny", "reasons": ["amount_above_max"], "message": "The cart is above the user's limit for one payment."}
+```
+
+- Above the approval threshold the outcome is `needs_approval` with status
+  `pending`. No money moves. There is no way to approve it yet.
+- The result never states a limit or what is left. `audit.log` has the numbers.
+- With the guard on, `bearer` mode cannot pay. A shared key proves no identity, so
+  there is no agent key to match with a mandate.
+- With the guard on or off, a cart is paid once. A repeat returns the first receipt.
+
+The names follow AP2 v0.2, but this is not an AP2 implementation. See decisions 7
+and 8 in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 ## Layout
 
@@ -92,9 +118,10 @@ src/aaif_ap2_demo/
   server.py          MCPServer + /token + /.well-known, wired into one ASGI app
   client_auth.py     httpx2.Auth: fresh proof per request, nonce retry
   mcp_client.py      connect over Streamable HTTP; raw_mcp_request for attacker probes
-  guard/             signed spending mandates + the policy decision (not wired to the server yet)
+  payments.py        sandbox merchants, carts, pay-once logic behind the tools
+  guard/             signed spending mandates, policy decision, SQLite spend ledger
   cli.py             `dpop-demo serve | call | list-tools | mandate`
-scenarios/           the five scripts + run_all.py + _harness.py
+scenarios/           the six scripts + run_all.py + _harness.py
 tests/               pytest
 docs/                DECISIONS.md · architecture.md · dpop-vs-bearer.md · threat-model.md · references.md
 ```
@@ -112,6 +139,10 @@ For why it is built this way, and what each choice cost, see
 | `DPOP_PROOF_LEEWAY` | `60` | accepted `iat` skew / replay-cache retention |
 | `DPOP_REQUIRE_NONCE` | `1` | issue a `DPoP-Nonce` challenge before accepting proofs |
 | `DEMO_STATIC_API_KEY` | `toy-static-key-do-not-use` | the `bearer`-mode secret |
+| `GUARD_ENABLED` | `0` | require a signed mandate for every payment |
+| `GUARD_TRUSTED_ISSUERS` | empty | user key thumbprints whose mandates count, comma separated; empty trusts nobody |
+| `GUARD_MANDATE_DIR` | `.dev-keys/mandates` | one mandate per agent key, `<thumbprint>.jws` |
+| `GUARD_LEDGER_PATH` | `guard-ledger.db` | SQLite record of payments, used with the guard on or off; delete it to reset the demo |
 | `DPOP_BASE_URL` | `http://127.0.0.1:$PORT` | overrides the token `aud` / proof `htu` base |
 
 ## Not production

@@ -14,19 +14,16 @@ Routes
 Payments tools (an AP2-flavoured toy)
 ------------------------------------
 ``get_balance``       read            (needs ``payments:read``)
-``create_cart``       prepare         (needs ``payments:read``) -- freezes items
-                                      + price and hashes them: a "Cart Mandate"
-                                      analogue.
-``authorize_payment`` consequential   (needs ``payments:write``) -- returns a
-                                      signed receipt naming the principal.
+``create_cart``       prepare         (needs ``payments:read``) -- freezes payee,
+                                      items and price, and hashes the items.
+``authorize_payment`` consequential   (needs ``payments:write``) -- pays a cart
+                                      once and returns a signed receipt naming
+                                      the principal, or a structured refusal.
 ``whoami``            read            -- echoes the resolved principal.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
-import time
 from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -46,14 +43,8 @@ from .config import (
     Settings,
     load_settings,
 )
+from .payments import MERCHANTS, PaymentDesk
 from .tokens import mint_access_token
-
-# ------------------------------------------------------------------------- #
-# A pretend ledger. Accounts, balances, and carts live in memory.
-# ------------------------------------------------------------------------- #
-_BALANCES: dict[str, float] = {"acct-alice": 250.00, "acct-merchant": 0.0}
-_CARTS: dict[str, dict[str, Any]] = {}
-_RECEIPTS: list[dict[str, Any]] = []
 
 
 class ToolAuthError(Exception):
@@ -85,6 +76,9 @@ def build_mcp(settings: Settings) -> MCPServer:
         instructions="Toy payments tools for the DPoP vs. bearer prototype.",
     )
 
+    desk = PaymentDesk(settings, _receipt_signing_key)
+    payees = ", ".join(f"{m['id']} ({m['name']})" for m in MERCHANTS.values())
+
     @mcp.tool(description="Return the balance of an account (needs payments:read).")
     def get_balance(account: str, ctx: Context) -> dict[str, Any]:
         try:
@@ -92,38 +86,29 @@ def build_mcp(settings: Settings) -> MCPServer:
             _require_scope(principal, READ_SCOPE)
         except ToolAuthError as exc:
             return {"error": str(exc)}
-        result = {"account": account, "balance": _BALANCES.get(account), "currency": "USD"}
+        result = {"account": account, "balance": desk.balance(account), "currency": "USD"}
         append_event(tool="get_balance", principal=principal, arguments={"account": account}, result=result)
         return result
 
     @mcp.tool(
-        description="Freeze a set of line items into a cart and hash them "
-        "(a 'Cart Mandate' analogue). Needs payments:read."
+        description="Freeze line items (price in dollars, whole qty) and a payee into a cart. "
+        f"payee_id is one of: {payees}. Needs payments:read."
     )
-    def create_cart(items: list[dict[str, Any]], ctx: Context) -> dict[str, Any]:
+    def create_cart(items: list[dict[str, Any]], ctx: Context, payee_id: str | None = None) -> dict[str, Any]:
         try:
             principal = _principal_from_ctx(ctx)
             _require_scope(principal, READ_SCOPE)
         except ToolAuthError as exc:
             return {"error": str(exc)}
-        total = round(sum(float(i["price"]) * int(i.get("qty", 1)) for i in items), 2)
-        frozen = json.dumps(items, separators=(",", ":"), sort_keys=True)
-        cart_id = "cart-" + hashlib.sha256(f"{time.time()}{frozen}".encode()).hexdigest()[:12]
-        cart = {
-            "cart_id": cart_id,
-            "items": items,
-            "total": total,
-            "currency": "USD",
-            "items_hash": crypto.b64u_encode(hashlib.sha256(frozen.encode()).digest()),
-            "created_at": int(time.time()),
-        }
-        _CARTS[cart_id] = cart
-        append_event(tool="create_cart", principal=principal, arguments={"items": items}, result=cart)
+        cart = desk.create_cart(items, payee_id)
+        arguments = {"items": items, "payee_id": payee_id}
+        append_event(tool="create_cart", principal=principal, arguments=arguments, result=cart)
         return cart
 
     @mcp.tool(
-        description="Authorize payment for a cart, up to max_amount. Consequential: "
-        "needs payments:write. Returns a signed receipt naming the caller."
+        description="Pay a cart, up to max_amount dollars. Consequential: needs payments:write. "
+        "Returns a signed receipt naming the caller. A repeat for a paid cart returns the same receipt. "
+        "Otherwise returns outcome (deny or needs_approval), reason codes and a message; no money moved."
     )
     def authorize_payment(cart_id: str, max_amount: float, ctx: Context) -> dict[str, Any]:
         try:
@@ -131,39 +116,10 @@ def build_mcp(settings: Settings) -> MCPServer:
             _require_scope(principal, WRITE_SCOPE)
         except ToolAuthError as exc:
             return {"error": str(exc)}
-        cart = _CARTS.get(cart_id)
-        if cart is None:
-            return {"error": f"unknown cart {cart_id!r}"}
-        if cart["total"] > max_amount:
-            return {"error": f"cart total {cart['total']} exceeds max_amount {max_amount}"}
-
-        _BALANCES["acct-alice"] = round(_BALANCES.get("acct-alice", 0.0) - cart["total"], 2)
-        _BALANCES["acct-merchant"] = round(_BALANCES.get("acct-merchant", 0.0) + cart["total"], 2)
-
-        payload = {
-            "cart_id": cart_id,
-            "amount": cart["total"],
-            "currency": "USD",
-            "items_hash": cart["items_hash"],
-            "authorized_by": {
-                "auth": principal.get("auth"),
-                "client_id": principal.get("client_id"),
-                # In dpop mode this names the exact key that proved possession.
-                "jkt": principal.get("jkt"),
-                "proof_of_possession": principal.get("auth") == "dpop",
-            },
-            "authorized_at": int(time.time()),
-        }
-        receipt_jws = crypto.jws_sign({"typ": "receipt+jws", "alg": crypto.JOSE_ALG}, payload, _receipt_signing_key())
-        receipt = {"receipt": payload, "receipt_jws": receipt_jws}
-        _RECEIPTS.append(receipt)
-        append_event(
-            tool="authorize_payment",
-            principal=principal,
-            arguments={"cart_id": cart_id, "max_amount": max_amount},
-            result=payload,
-        )
-        return receipt
+        result, record = desk.authorize(principal, cart_id, max_amount)
+        arguments = {"cart_id": cart_id, "max_amount": max_amount}
+        append_event(tool="authorize_payment", principal=principal, arguments=arguments, result=record)
+        return result
 
     @mcp.tool(description="Echo the principal the server resolved for this call.")
     def whoami(ctx: Context) -> dict[str, Any]:
@@ -239,6 +195,7 @@ def _index_route(settings: Settings):
                 "token_endpoint": settings.token_url if settings.mode == "dpop" else None,
                 "access_token_ttl": settings.access_token_ttl,
                 "require_nonce": settings.require_nonce,
+                "guard_enabled": settings.guard_enabled,
                 "note": "bearer mode accepts a static key; dpop mode requires proof-of-possession",
             }
         )
