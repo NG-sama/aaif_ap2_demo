@@ -7,7 +7,7 @@ see [`threat-model.md`](./threat-model.md).
 The question I wanted to answer: what does proof-of-possession (DPoP, RFC 9449)
 change when an agent calls a tool that matters, compared with a static API key?
 Decisions 1 to 6 date from the first version, August 2026. Decisions 7 to
-13 are about the spend guard, December 2026.
+14 are about the spend guard, December 2026.
 
 ## 1. Use payments as the domain
 
@@ -248,9 +248,9 @@ reason codes. `results.md` is written by the runner, and a test fails if it is o
   error, so a broken server cannot look like a strong guard.
 - Every attack also runs with the guard off. That shows the attack is real. Double payment
   and negative prices are the exceptions, because the server refuses them in both modes.
-- Seven attacks get through, and stay in the set. One is easy to overlook: the approval
-  threshold looks at one payment at a time, so four payments of 15.00 pass a threshold of
-  20.00 without a person. Only the budget limits that.
+- Seven attacks get through, and stay in the set. One is easy to overlook: without a period
+  (decision 14), four payments of 15.00 pass a threshold of 20.00 without a person. Only the
+  budget limits that.
 - No model is involved, so a result can be repeated and needs no API key. What a model
   can be talked into is a different question.
 
@@ -322,11 +322,42 @@ that is new, changed, listed twice or badly signed is not shown to the agent and
   on one host. With a server you do not trust, the client needs its own log and key.
 - Pins do not expire. Someone who can write to the pin file can put back an older signed pin.
 
+## 14. Let the threshold cover a period, and count only what nobody saw
+
+**Decision.** The user can sign `period_seconds` with the approval threshold. A payment then
+waits if it is above the threshold together with the payments that no person approved in that
+period. The period ends exactly that many seconds before the payment, and 31 days is the most.
+Without the field, the threshold looks at one payment, as before.
+
+**Why.**
+
+- A purchase cut into parts passed the threshold without a person (decision 11). The budget
+  stops it only at the total.
+- An approved payment does not count. A person looked at it already, and one approved atlas
+  should not send every small book of that day to them.
+- A sliding period has no edge. With calendar days, an agent could spend the threshold at 23:59
+  and again at 00:01.
+- The sum is read in the transaction that records the payment, so parallel parts cannot pass.
+- A cart that a person denied stays denied. Otherwise the agent could wait until the period has
+  passed and pay it without a new question.
+
+**Trade-off.**
+
+- The first part still goes through. A split purchase is limited to the threshold per period,
+  not stopped.
+- Good purchases wait too: two books of 12.00 on one day now need a person at a threshold of
+  20.00. `evals/results.md` has that case.
+- The denial covers one cart. The agent can put the same goods in a new cart, and pays it if it
+  fits the threshold by then.
+- A new mandate starts a new period, as it starts a new budget.
+- It is optional, so that mandates signed before this change keep their meaning. A user who does
+  not know the flag gets the weaker rule.
+
 ## What would have to change for production
 
 - Give the client its own audit log and key, so that a server cannot rewrite the record of its own drift.
 - Send signed heads of the audit log to a store that the server cannot change.
-- Apply the approval threshold to spending over a period, not only to one payment.
+- Require a period on every approval threshold. Today the user can leave it out (decision 14).
 - Move the replay cache and nonces to a store shared by all nodes.
 - Authenticate clients at `/token`. Today any key holder can request any scope.
 - Add TLS, and keep private keys out of plain files on disk.

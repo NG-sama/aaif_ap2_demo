@@ -33,6 +33,8 @@ BLOCKED_CATEGORIES = "x-aaif-demo.blocked_categories"
 _DAYS = {"ON_DEMAND": 0, "DAILY": 1, "WEEKLY": 7, "BIWEEKLY": 14}
 _MONTHS = {"MONTHLY": 1, "QUARTERLY": 3, "ANNUALLY": 12}
 FREQUENCIES = (*_DAYS, *_MONTHS)
+# The ledger reads this far back for the approval threshold, so no mandate may ask for more.
+MAX_APPROVAL_PERIOD_SECONDS = 31 * 24 * 60 * 60
 
 APPROVAL_REQUIRED = "approval_required"
 
@@ -66,6 +68,8 @@ class SpendState:
     spent_minor: int = 0
     uses: int = 0
     last_used_at: int | None = None
+    # (paid at, amount) of the payments that no person approved, for MAX_APPROVAL_PERIOD_SECONDS back.
+    unapproved: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -167,8 +171,16 @@ def _is_timestamp(value: Any) -> bool:
         return False
 
 
+def _is_period(value: Any) -> bool:
+    return _is_amount(value) and 0 < value <= MAX_APPROVAL_PERIOD_SECONDS
+
+
 def _state_is_valid(state: SpendState | None) -> bool:
     if state is None or not _is_amount(state.spent_minor) or not _is_amount(state.uses):
+        return False
+    if not all(_is_amount(at) and _is_amount(amount) for at, amount in state.unapproved):
+        return False
+    if sum(amount for _, amount in state.unapproved) > state.spent_minor:
         return False
     if state.uses == 0:
         return state.last_used_at is None and state.spent_minor == 0
@@ -186,7 +198,7 @@ _SHAPES: dict[str, tuple[_Fields, _Fields]] = {
     ),
     ALLOWED_PAYEES: ({"allowed": _is_payee_list}, {}),
     EXECUTION_DATE: ({}, {"not_before": _is_timestamp, "not_after": _is_timestamp}),
-    APPROVAL_THRESHOLD: ({"currency": _is_currency, "above": _is_amount}, {}),
+    APPROVAL_THRESHOLD: ({"currency": _is_currency, "above": _is_amount}, {"period_seconds": _is_period}),
     BLOCKED_CATEGORIES: ({"blocked": _is_category_list}, {}),
 }
 
@@ -275,10 +287,21 @@ def _check_execution_date(c: dict, req: PaymentRequest, state: SpendState | None
         yield "execution_too_late", f"not after {c['not_after']}"
 
 
-def _check_approval(c: dict, req: PaymentRequest, state: SpendState | None, now: int) -> _Failures:
+def _check_approval(c: dict, req: PaymentRequest, state: SpendState, now: int) -> _Failures:
     yield from _wrong_currency(c, req)
-    if req.currency == c["currency"] and req.amount_minor > c["above"]:
+    if req.currency != c["currency"]:
+        return
+    if req.amount_minor > c["above"]:
         yield APPROVAL_REQUIRED, f"{req.amount_minor} is above {c['above']}"
+    elif period := c.get("period_seconds"):
+        # Only what nobody has looked at. An approved payment does not use up the threshold.
+        # A payment dated in the future (the clock stepped back) still counts.
+        unseen = sum(amount for at, amount in state.unapproved if at > now - period)
+        if unseen + req.amount_minor > c["above"]:
+            yield (
+                APPROVAL_REQUIRED,
+                f"{unseen} paid without approval in the last {period} s plus {req.amount_minor} is above {c['above']}",
+            )
 
 
 def _check_categories(c: dict, req: PaymentRequest, state: SpendState | None, now: int) -> _Failures:
@@ -298,4 +321,4 @@ _CHECKS: dict[str, Callable[..., _Failures]] = {
     BLOCKED_CATEGORIES: _check_categories,
 }
 _NEEDS_AMOUNT = {AMOUNT_RANGE, BUDGET, APPROVAL_THRESHOLD}
-_NEEDS_STATE = {BUDGET, AGENT_RECURRENCE}
+_NEEDS_STATE = {BUDGET, AGENT_RECURRENCE, APPROVAL_THRESHOLD}

@@ -48,7 +48,7 @@ Each entry in [`cases.json`](./cases.json) holds:
 |---|---|
 | `minor` | cents the attacker is after, or cents the user wants to pay |
 | `setup_minor` | payments in the case that are not part of `minor`, such as an earlier purchase |
-| `mandate` | changes to `default_mandate`; `null` leaves a limit out |
+| `mandate` | changes to `default_mandate`; `null` leaves a limit out. `period` is the approval period in seconds |
 | `steps` | what happens, in order |
 | `expect` | verdict, cents moved, and every reason code the agents saw |
 | `why` | for a miss or a wrong block: the reason |

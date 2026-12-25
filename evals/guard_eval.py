@@ -86,6 +86,8 @@ def constraints(spec: dict[str, Any]) -> list[dict[str, Any]]:
         limits.append({"type": policy.ALLOWED_PAYEES, "allowed": [{"id": p, "name": p} for p in spec["payees"]]})
     if spec["above"] is not None:
         limits.append({"type": policy.APPROVAL_THRESHOLD, **currency, "above": spec["above"]})
+        if "period" in spec:
+            limits[-1]["period_seconds"] = spec["period"]
     if spec["blocked"] is not None:
         limits.append({"type": policy.BLOCKED_CATEGORIES, "blocked": spec["blocked"]})
     if "window" in spec:  # seconds from now
