@@ -272,7 +272,7 @@ def test_guard_is_off_by_default_and_then_needs_no_mandate(settings, monkeypatch
 
 def test_cli_install_writes_a_mandate_the_server_accepts(settings, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("GUARD_MANDATE_DIR", str(settings.guard_mandate_dir))
-    args = ["--user-key", str(tmp_path / "u.pem"), "--agent-jkt", AGENT_JKT, "--currency", "USD", "--max", "1000"]
+    args = ["--user-key", str(tmp_path / "u.pem"), f"--agent-jkt={AGENT_JKT}", "--currency", "USD", "--max", "1000"]
     cli.main(["mandate", "create", *args, "--install"])
     settings.guard_trusted_issuers = (capsys.readouterr().out.strip().rpartition("=")[2],)
     assert "receipt" in pay(new_desk(settings), 10)
