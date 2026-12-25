@@ -14,7 +14,8 @@
     "build": "vite build",
     "start": "node server/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vite build && vitest run"
+    "test": "vite build && vitest run test/",
+    "e2e": "vite build && vitest run e2e/"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",

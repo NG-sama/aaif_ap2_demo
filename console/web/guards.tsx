@@ -12,7 +12,7 @@ export function Guards({ call, signer, onForget }: { call: Call; signer: Signer;
       <h1>Guards</h1>
       <p>A guard sits in front of the payment tool and holds what goes above your limit. Sign a limit, then connect the guard so that held payments reach you here.</p>
       <Limit signer={signer} />
-      <Connections call={call} />
+      <Connections call={call} signer={signer} />
       <Device call={call} signer={signer} onForget={onForget} />
     </main>
   );
@@ -34,7 +34,7 @@ function Limit({ signer }: { signer: Signer }) {
       <p>The limit names one agent by its key. Only the device that signed the limit can approve payments above it.</p>
       <form onSubmit={submit} noValidate>
         <label className="wide">Agent key thumbprint<input name="agent" autoComplete="off" spellCheck={false} aria-describedby="agent-help" /></label>
-        <p id="agent-help" className="note wide">The agent's operator gives you this.</p>
+        <p id="agent-help" className="note wide">The agent's operator gives you this. For the demo agent, run <code>dpop-demo mandate agent-key</code>.</p>
         <label>Ask me above<input name="above" inputMode="decimal" defaultValue="20.00" /></label>
         <label>Most for one payment<input name="max" inputMode="decimal" defaultValue="50.00" /></label>
         <label>Most in total<input name="budget" inputMode="decimal" defaultValue="200.00" /></label>
@@ -47,7 +47,7 @@ function Limit({ signer }: { signer: Signer }) {
       {mandate && (
         <div className="result" role="status">
           <p>You signed the limit. Save it as <code>mandate.jws</code> on the guard's machine, then run:</p>
-          <Copyable text={`dpop-demo mandate install mandate.jws --trust ${signer.jkt}`} />
+          <Copyable text={`dpop-demo mandate install mandate.jws --trust=${signer.jkt}`} />
           <p>The signed limit:</p>
           <Copyable text={mandate} />
         </div>
@@ -56,7 +56,7 @@ function Limit({ signer }: { signer: Signer }) {
   );
 }
 
-function Connections({ call }: { call: Call }) {
+function Connections({ call, signer }: { call: Call; signer: Signer }) {
   const [bridges, setBridges] = useState<Bridge[]>();
   const [token, setToken] = useState("");
   const load = useCallback(async () => setBridges((await call("bridges")).me.bridges), [call]);
@@ -96,7 +96,8 @@ function Connections({ call }: { call: Call }) {
         <div className="result" role="status">
           <p>Copy the token now. The console keeps only a hash and cannot show it again.</p>
           <Copyable text={token} />
-          <p>The address of this console is <code>{location.origin}</code>.</p>
+          <p>On the guard's machine, put the token in <code>APPROVAL_CONSOLE_TOKEN</code>, then run:</p>
+          <Copyable text={`dpop-demo approvals sync --console ${location.origin} --user=${signer.jkt}`} />
         </div>
       )}
     </section>

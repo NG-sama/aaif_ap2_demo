@@ -24,6 +24,11 @@ pnpm start      # http://localhost:4000, data in memory
 
 Open the page, create a key, and choose "Add sample payments". No guard is needed for that.
 
+To keep the data, run it with PostgreSQL in containers: `docker compose up --build`. This is for one machine.
+In public it needs a server that adds `https`, and another database password.
+
+To connect a guard, follow the steps in [usage.md](../docs/usage.md#from-a-phone-or-another-computer).
+
 To change the page, run `pnpm dev:server` and `pnpm dev:web`, and open http://localhost:5173.
 
 
@@ -35,7 +40,7 @@ To change the page, run `pnpm dev:server` and `pnpm dev:web`, and open http://lo
 
 `pnpm test` builds the page and opens it in Chrome. If Chrome is not installed, set `CHROME_PATH` to a Chromium.
 The API tests use PGlite, which is PostgreSQL compiled to WebAssembly. To run those on a real, empty server, set
-`TEST_DATABASE_URL`.
+`TEST_DATABASE_URL`. `pnpm e2e` runs the whole path with the real guard, and needs `uv sync` in the folder above.
 
 ## Who can do what
 

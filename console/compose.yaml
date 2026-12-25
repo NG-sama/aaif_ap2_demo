@@ -1,0 +1,29 @@
+# The console with PostgreSQL, on this machine only: docker compose up --build
+name: approval-console
+
+services:
+  console:
+    build: .
+    ports: ["127.0.0.1:${PORT:-4000}:4000"]
+    environment:
+      CONSOLE_ORIGIN: http://localhost:${PORT:-4000}
+      DATABASE_URL: postgres://postgres:local-only@db:5432/postgres
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  db: # no port, so only the console reaches it
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: local-only
+    volumes: ["data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  data:

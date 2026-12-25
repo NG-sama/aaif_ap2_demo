@@ -68,7 +68,7 @@ merchants: `m1` Demo Books (5942), `m2` Demo Stationery (5943), `m3` Demo Casino
 - With the guard on or off, a cart is paid once. A repeat returns the first receipt.
 
 The names follow AP2 v0.2, but this is not an AP2 implementation. See decisions 7
-to 16 in [`DECISIONS.md`](./DECISIONS.md).
+to 17 in [`DECISIONS.md`](./DECISIONS.md).
 
 ## Approving a payment
 
@@ -105,12 +105,25 @@ that approves. One approval pays one cart, once, before the deadline.
 The key can also stay on another device. The person signs there, and the file is brought here:
 
 ```bash
-uv run dpop-demo mandate install mandate.jws --trust <thumbprint shown on the device>
+uv run dpop-demo mandate install mandate.jws --trust=<thumbprint shown on the device>
 uv run dpop-demo approvals submit statement.jws    # approves or denies, as the person signed
 ```
 
 `submit` needs no key and does not trust the file. The statement must be signed by the key that signed the
 mandate, over the same facts that the ledger holds. The format is in decision 16.
+
+### From a phone or another computer
+
+The [approval console](../console/README.md) is a web page for this. Start it, open it and create a key. Then:
+
+1. Run `uv run dpop-demo mandate agent-key`, and put the thumbprint in the page under Guards.
+2. Sign a limit, and run the `mandate install` command that the page shows.
+3. Start the server with the `GUARD_TRUSTED_ISSUERS` value that the command printed.
+4. Make a token on the page, and put it in `APPROVAL_CONSOLE_TOKEN`.
+5. Run the `approvals sync` command that the page shows, and leave it running.
+
+Held payments now appear on the page. `sync` only calls out, and checks every decision like `submit` does. It
+reports only the requests that your key decides.
 
 ## Checking what was decided
 
