@@ -12,7 +12,36 @@ config file". This prototype makes each one concrete.
 | **Lifetime / blast radius** | until someone notices and rotates | seconds (`DPOP_ACCESS_TOKEN_TTL`, default 30s) | scenario 5 |
 | **Attribution in the audit log** | every caller is `"static"` | principal carries `client_id` + `jkt`; the payment receipt is signed over it | scenario 1 vs 2 |
 | **Revocation granularity** | rotating the key breaks every client that shares it | drop one key's thumbprint / let its short token lapse; nothing else moves | scenarios 1, 5 |
-| **Cost on the hot path** | one string compare | one ECDSA verify + thumbprint compare + cache lookup per call | — |
+| **Cost on the hot path** | one string compare | two ECDSA verifies (access token, proof) + thumbprint compare + replay-cache check per request | — |
+
+## Cost on the hot path
+
+Each `/mcp` request in DPoP mode verifies two signatures:
+
+1. the access token, against the Authorization Server's key
+   (`tokens.verify_access_token`);
+2. the proof, against the public key in its own header (`dpop.verify_proof`).
+
+This is per HTTP request, not per tool call. MCP session setup and teardown
+requests pay it too. A `/token` request verifies only the proof, and a nonce
+challenge adds a rejected attempt that pays the same verifies again.
+
+Indicative timings, from one laptop-class x86 CPU (Intel Core Ultra 7 256V,
+WSL2, Python 3.13, `cryptography` 50) with other work running:
+
+| Measured, in process (no network) | Time |
+|---|---|
+| Whole DPoP check in the middleware | about 0.4–0.6 ms |
+| One `jws_verify` | about 0.08–0.12 ms |
+| Loading the AS key from its PEM file | about 0.03–0.04 ms |
+| Whole static-bearer check | under 0.001 ms |
+
+Two parts of that cost come from this prototype, not from DPoP:
+
+- The AS key is read and parsed from disk on every request.
+- The replay cache sweeps every entry on each check, so its cost grows with
+  traffic. It took about 0.03 ms at 1,000 entries and 0.2–0.4 ms at 10,000.
+  Entries live for 120 s by default.
 
 ## What a stolen credential buys an attacker
 
