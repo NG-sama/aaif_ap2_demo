@@ -3,8 +3,8 @@
 dpop-demo serve   [--mode bearer|dpop] [--port N] [--ttl SECONDS]
 dpop-demo call     <tool> [--mode ...] [--arg k=v ...] [--json '{...}']
 dpop-demo list-tools [--mode ...]
-dpop-demo mandate  create|show|verify
-dpop-demo approvals list|show|approve|deny
+dpop-demo mandate  create|show|verify|install
+dpop-demo approvals list|show|approve|deny|submit
 dpop-demo audit    verify|report|head
 dpop-demo tools    pin|status|diff|approve
 """

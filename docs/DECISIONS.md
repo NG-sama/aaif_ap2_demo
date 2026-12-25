@@ -7,7 +7,7 @@ see [`threat-model.md`](./threat-model.md).
 The question I wanted to answer: what does proof-of-possession (DPoP, RFC 9449)
 change when an agent calls a tool that matters, compared with a static API key?
 Decisions 1 to 6 date from the first version, August 2026. Decisions 7 to
-15 are about the spend guard, December 2026.
+16 are about the spend guard, December 2026.
 
 ## 1. Use payments as the domain
 
@@ -389,6 +389,28 @@ the last day and whether the payee is new. `GUARD_RISK_SHADOW` turns it on. The 
 - In the test every payment goes through. If the score held payments, later ones would look different.
 - The history is that of one agent key. A new key starts with none.
 - The model file is not signed. Someone who can change it can change the scores, but no decision.
+
+## 16. Accept decisions that another device signed
+
+**Decision.** `approvals submit` takes a signed statement that approves or denies one request, and
+`mandate install` takes a signed mandate. Both check the signature here and need no private key here.
+The statement is the same JWS that `approvals approve` makes: `typ` `aaif-demo-approval+jwt`, ES256, the
+public key in the header, and the facts of decision 9 with `jti`, `iss`, `decision`, `iat` and `exp`.
+
+**Why.**
+
+- With the user key in a file on the server's host, whoever reads that folder is the user. A key that a
+  phone or browser holds, and does not export, takes that file away.
+- Whoever carries a statement cannot change it, so a web console can carry it without being trusted.
+- A signed denial is worth keeping: it shows who refused.
+- The test vectors come from WebCrypto, the signing interface in browsers. Two implementations that
+  agree show more than one that agrees with itself.
+
+**Trade-off.**
+
+- `mandate install` needs `--trust`, so the user has to compare the device's thumbprint once by eye.
+- A person with access to the ledger file can still deny without a signature (`approvals deny`).
+- The file key still works. It stays for the demo scripts.
 
 ## What would have to change for production
 

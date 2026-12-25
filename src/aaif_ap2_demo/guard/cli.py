@@ -1,4 +1,4 @@
-"""``dpop-demo mandate create | show | verify``."""
+"""``dpop-demo mandate create | show | verify | install``."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from typing import Any
 from .. import crypto
 from ..config import DEV_KEYS_DIR, load_settings
 from . import mandate, policy
-from .enforce import mandate_path
+from .enforce import is_thumbprint, mandate_path
 
 USER_KEY_PATH = DEV_KEYS_DIR / "user_mandate_key.pem"
 AGENT_KEY_PATH = DEV_KEYS_DIR / "client_key.pem"  # the key the demo client signs DPoP proofs with
@@ -49,7 +49,11 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
 
     show = actions.add_parser("show", help="print the contents WITHOUT checking the signature")
     verify = actions.add_parser("verify", help="check signature, issuer, times and constraints")
-    for p in (show, verify):
+    install = actions.add_parser("install", help="put a mandate that was signed elsewhere where the server looks")
+    install.add_argument(
+        "--trust", action="append", required=True, metavar="JKT", help="the thumbprint shown on the user's device"
+    )
+    for p in (show, verify, install):
         p.add_argument("file", type=Path, help="file holding the mandate")
     verify.add_argument("--user-key", type=Path, default=USER_KEY_PATH, help="trust this key")
     verify.add_argument("--trust", action="append", metavar="JKT", help="trust these thumbprints instead")
@@ -57,7 +61,7 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
 
 def run(args: argparse.Namespace) -> None:
     try:
-        {"create": _create, "show": _show, "verify": _verify}[args.action](args)
+        {"create": _create, "show": _show, "verify": _verify, "install": _install}[args.action](args)
     except (OSError, ValueError) as exc:
         sys.exit(f"error: {exc}")
 
@@ -73,10 +77,23 @@ def _create(args: argparse.Namespace) -> None:
     if not args.install:
         print(token)
         return
+    _write(token, agent_jkt, crypto.key_thumbprint(user_key))
+
+
+def _install(args: argparse.Namespace) -> None:
+    token = args.file.read_text(encoding="ascii").strip()
+    got = mandate.verify_mandate(token, trusted_issuers=args.trust)
+    _require_enforceable(got.constraints)
+    _write(token, got.agent_jkt, got.issuer_jkt)
+
+
+def _write(token: str, agent_jkt: str, issuer_jkt: str) -> None:
+    if not is_thumbprint(agent_jkt):  # it becomes a file name
+        raise ValueError("the mandate does not name an agent key thumbprint")
     path = mandate_path(load_settings().guard_mandate_dir, agent_jkt)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(token + "\n")
-    print(f"installed {path}\nGUARD_TRUSTED_ISSUERS={crypto.key_thumbprint(user_key)}")
+    print(f"installed {path}\nGUARD_TRUSTED_ISSUERS={issuer_jkt}")
 
 
 def _show(args: argparse.Namespace) -> None:
