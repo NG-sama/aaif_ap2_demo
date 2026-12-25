@@ -85,6 +85,7 @@ def build_record(
     mandate_id: str | None = None,
     approval_id: str | None = None,
     guard_duration_us: int | None = None,
+    risk: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The content of one record. ``facts`` is a cart or a receipt that the server made itself."""
     facts = facts or {}
@@ -107,6 +108,7 @@ def build_record(
         "mandate_id": mandate_id,
         "approval_id": approval_id,
         "guard_duration_us": guard_duration_us,
+        "risk": risk,
     }
 
 

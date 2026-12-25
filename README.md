@@ -112,12 +112,33 @@ often that happens. It is not a benchmark, and the shares are not rates to expec
 - **Wrongly blocked.** Shipping lifts a 49.00 book over the 50.00 cap. A good shop is not
   on the list. The guard follows its rules in these cases, and the user still does not
   get the purchase.
-- **Cost.** The guard took 0.86 ms at the median for payments made one at a time, on one
+- **Cost.** The guard took 0.88 ms at the median for payments made one at a time, on one
   machine. That leaves out HTTP, the token check and the disk write of the log line.
 
 ```bash
 uv run python evals/run.py     # about 3 minutes, rewrites results.md
 ```
+
+## A risk score that only watches
+
+Fraud can stay inside every limit: a purchase cut into parts, a row of gift cards, a new shop. With
+`GUARD_RISK_SHADOW=1` the server scores each payment under a mandate with a small logistic regression
+and writes the score to the signed log. The score never holds or refuses a payment, and the agent does
+not see it. This is called shadow mode: measure first, act later.
+
+The test uses synthetic payments whose fraud reports arrive late, 9 days after the payment at the median.
+Each method below is set to hold about 1% of the good purchases:
+
+| Method | Good purchases held | Fraud value caught |
+|---|---:|---:|
+| Threshold for one payment | 0.9% | 6% |
+| Threshold over 24 hours | 0.9% | 8% |
+| Score alone | 0.6% | 32% |
+| 24-hour threshold + score | 0.7% | 22% |
+
+**I invented the data, so this compares methods and predicts nothing about real fraud.** At this setting the
+score catches rows of payments and misses every single odd one: 0% of inflated prices and new shops. Full tables:
+[`evals/results.md`](evals/results.md#risk-score-in-shadow-mode-against-the-rules).
 
 ## When the tool itself changes
 
@@ -160,6 +181,7 @@ Each links to the full reasoning in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 | [A person signs one exact cart](docs/DECISIONS.md#9-a-person-signs-one-exact-payment-outside-the-agents-reach) | They need a terminal on the server's host |
 | [Evidence before money](docs/DECISIONS.md#10-write-the-evidence-before-the-money-moves) | A full disk or a damaged log stops all payments |
 | [Publish the misses](docs/DECISIONS.md#11-measure-the-guard-and-publish-what-it-misses) | The author's own cases cannot find what the author did not think of |
+| [The risk score only watches](docs/DECISIONS.md#15-let-the-risk-score-watch-before-it-acts) | It catches nothing until someone decides to act on it |
 | [The client checks signed tool definitions](docs/DECISIONS.md#13-pin-whole-tool-definitions-in-the-client-with-the-users-key) | One more request per call, and harmless edits wait for the user |
 
 ## Who is calling: DPoP against a static key
@@ -204,8 +226,8 @@ uv run ruff format --check
 - **It is not an AP2 implementation.** The limits use names and meanings from
   [AP2 v0.2](https://github.com/google-agentic-commerce/AP2) (Agent Payments Protocol). The
   mandates are plain signed JWS, not SD-JWT, and do not work with AP2 software.
-- **It does not judge a purchase.** It does not know if a price is fair, if the goods match
-  the shop, or if a series of small payments looks odd.
+- **It does not judge a purchase.** It does not know if a price is fair or if the goods match
+  the shop. The risk score notes an odd series of payments, but does not stop it.
 - **It does not protect the user key.** Both keys are plain files in `.dev-keys/`. An agent
   that can read that folder can sign its own limits.
 - **It has no payment provider, refunds, revocation list or notifications.**
@@ -228,7 +250,7 @@ src/aaif_ap2_demo/
   client_auth.py     httpx2.Auth: fresh proof per request, nonce retry
   mcp_client.py      connect over Streamable HTTP; raw_mcp_request for attacker probes
   payments.py        sandbox merchants, carts, pay-once logic behind the tools
-  guard/             signed spending mandates, policy decision, SQLite spend ledger, approval queue, audit log, tool pins
+  guard/             signed spending mandates, policy decision, SQLite spend ledger, approval queue, audit log, tool pins, shadow risk score
   cli.py             `dpop-demo serve | call | list-tools | mandate | approvals | audit | tools`
 scenarios/           the eight scripts + run_all.py + _harness.py + demo_spend_guard.py
 evals/               attack and purchase cases, runner, results.md

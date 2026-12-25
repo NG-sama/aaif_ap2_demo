@@ -76,6 +76,8 @@ Limits:
 - `guard_duration_us` covers the ledger read, any wait for the ledger lock, the
   mandate check and the policy. It leaves out writing this line and the commit.
   `report` gives the median and the nearest-rank p95, without repeats.
+- `risk` holds the model name and a score from 0 to 10,000, or null. It ranks payments and is not a
+  probability. It is written after the decision and never changes it. Older records do not have the field.
 - `dropped_bytes` above 0 means a crash left part of a line, which was removed. No
   answer was given for it.
 

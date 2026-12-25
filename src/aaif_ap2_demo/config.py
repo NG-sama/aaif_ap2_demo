@@ -77,6 +77,9 @@ class Settings:
         default_factory=lambda: tuple(t.strip() for t in _s("GUARD_TRUSTED_ISSUERS", "").split(",") if t.strip())
     )
 
+    # Log a risk score for each payment under a mandate. It never changes a decision. Off by default.
+    risk_shadow: bool = field(default_factory=lambda: _b("GUARD_RISK_SHADOW", False))
+
     # One file per agent key: <thumbprint>.jws
     guard_mandate_dir: Path = field(
         default_factory=lambda: Path(_s("GUARD_MANDATE_DIR", str(DEV_KEYS_DIR / "mandates")))

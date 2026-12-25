@@ -117,6 +117,15 @@ def constraint_errors(constraints: Sequence[Any]) -> list[Reason]:
     return reasons
 
 
+def review_limit(mandate: Mandate) -> int:
+    """The amount above which a person is asked, or the cap if the user set no threshold. 0 if neither is usable."""
+    usable = [c for c in mandate.constraints if _constraint_error(c) is None]
+    for kind, name in ((APPROVAL_THRESHOLD, "above"), (AMOUNT_RANGE, "max")):
+        if values := [c[name] for c in usable if c["type"] == kind]:
+            return min(values)
+    return 0
+
+
 def _check_basics(mandate: Mandate, request: PaymentRequest, state: SpendState | None, now: int) -> Iterator[Reason]:
     # Verified earlier, but a payment can wait for approval past the expiry.
     if now >= mandate.exp:

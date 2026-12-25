@@ -68,7 +68,7 @@ merchants: `m1` Demo Books (5942), `m2` Demo Stationery (5943), `m3` Demo Casino
 - With the guard on or off, a cart is paid once. A repeat returns the first receipt.
 
 The names follow AP2 v0.2, but this is not an AP2 implementation. See decisions 7
-to 14 in [`DECISIONS.md`](./DECISIONS.md).
+to 15 in [`DECISIONS.md`](./DECISIONS.md).
 
 ## Approving a payment
 
@@ -158,6 +158,7 @@ decision 13 in [`DECISIONS.md`](./DECISIONS.md).
 | `DEMO_STATIC_API_KEY` | `toy-static-key-do-not-use` | the `bearer`-mode secret |
 | `GUARD_ENABLED` | `0` | require a signed mandate for every payment |
 | `GUARD_TRUSTED_ISSUERS` | empty | user key thumbprints whose mandates count, comma separated; empty trusts nobody |
+| `GUARD_RISK_SHADOW` | `0` | log a risk score for each payment under a mandate; it never changes a decision |
 | `GUARD_MANDATE_DIR` | `.dev-keys/mandates` | one mandate per agent key, `<thumbprint>.jws` |
 | `GUARD_APPROVAL_TTL` | `900` | seconds for a person to approve and the agent to pay, together; never past the mandate's expiry |
 | `GUARD_LEDGER_PATH` | `guard-ledger.db` | SQLite record of payments and approval requests, used with the guard on or off; delete it to reset the demo |
