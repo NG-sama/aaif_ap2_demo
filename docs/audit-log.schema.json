@@ -75,6 +75,21 @@
       "type": ["integer", "null"],
       "minimum": 0,
       "description": "Microseconds from the start of authorize_payment until this record was built."
+    },
+    "risk": {
+      "description": "Shadow risk score. Null if it is off or could not be computed. It never changes the outcome. Absent in records written before it existed.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["model", "score"],
+          "properties": {
+            "model": { "type": "string" },
+            "score": { "type": "integer", "minimum": 0, "maximum": 10000 }
+          }
+        }
+      ]
     }
   },
   "$defs": {

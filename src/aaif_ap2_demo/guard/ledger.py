@@ -12,6 +12,7 @@ the same rows, so they cannot disagree with the spending limits.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import time
 from collections.abc import Callable
@@ -21,6 +22,9 @@ from pathlib import Path
 from typing import Any
 
 from .policy import MAX_APPROVAL_PERIOD_SECONDS, Decision, Outcome, Reason, SpendState
+from .risk import HISTORY_SECONDS, MAX_HISTORY, Past
+
+log = logging.getLogger(__name__)
 
 LOCK_TIMEOUT_SECONDS = 5
 
@@ -34,6 +38,7 @@ CREATE TABLE IF NOT EXISTS payments (
     receipt      TEXT NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS payments_by_mandate ON payments (mandate_id);
+CREATE INDEX IF NOT EXISTS payments_by_payer ON payments (payer, paid_at);
 """
 
 
@@ -52,6 +57,7 @@ class Settlement:
     repeated: bool = False  # paid by an earlier call; no money moved now
     approval_id: str | None = None  # the request a person decides, or decided
     mandate_id: str | None = None  # the mandate it was decided under
+    risk: dict[str, Any] | None = None  # for the audit log only. It has no effect on the decision
 
 
 class Ledger:
@@ -70,6 +76,7 @@ class Ledger:
         decide: Callable[[SpendState, int], Decision],
         make_receipt: Callable[[int, str | None], dict[str, Any]],
         resolve: Callable[[sqlite3.Connection, Decision, int], tuple[Decision, str | None]] | None = None,
+        watch: Callable[[list[Past], int], dict[str, Any] | None] | None = None,
         record: Callable[[Settlement], Settlement] = lambda settlement: settlement,
     ) -> Settlement:
         """Decide and record one payment atomically. Only an ALLOW is recorded as paid.
@@ -78,6 +85,9 @@ class Ledger:
         approval is used up if and only if its payment is recorded. It is not called
         for DENY, so an approval cannot lift a hard deny. It is called for ALLOW too,
         because a cart that a person denied must stay denied.
+
+        ``watch`` scores the payment after the decision is final. Its answer goes to
+        ``record`` and nowhere else.
 
         ``record`` writes the audit line just before COMMIT. If it raises, nothing is
         paid. A crash after it leaves a line without a payment, never the reverse.
@@ -92,8 +102,11 @@ class Ledger:
             approval_id = None
             if decision.outcome is not Outcome.DENY and resolve is not None:
                 decision, approval_id = resolve(db, decision, now)
+            risk = _watched(db, payment.payer, now, watch)
             if decision.outcome is not Outcome.ALLOW:
-                refused = record(Settlement(decision, approval_id=approval_id, mandate_id=payment.mandate_id))
+                refused = record(
+                    Settlement(decision, approval_id=approval_id, mandate_id=payment.mandate_id, risk=risk)
+                )
                 db.execute("COMMIT")  # keeps a new approval request; no payment was written
                 return refused
             receipt = make_receipt(now, approval_id)
@@ -101,7 +114,9 @@ class Ledger:
                 "INSERT INTO payments VALUES (?, ?, ?, ?, ?, ?)",
                 (payment.cart_id, payment.payer, payment.mandate_id, payment.amount_minor, now, json.dumps(receipt)),
             )
-            paid = record(Settlement(decision, receipt, approval_id=approval_id, mandate_id=payment.mandate_id))
+            paid = record(
+                Settlement(decision, receipt, approval_id=approval_id, mandate_id=payment.mandate_id, risk=risk)
+            )
             db.execute("COMMIT")
             return paid
 
@@ -146,6 +161,29 @@ def _earlier(db: sqlite3.Connection, cart_id: str, payer: str) -> Settlement | N
         approval_id=facts.get("approval_id"),
         mandate_id=facts.get("mandate_id"),
     )
+
+
+def _watched(
+    db: sqlite3.Connection,
+    payer: str,
+    now: int,
+    watch: Callable[[list[Past], int], dict[str, Any] | None] | None,
+) -> dict[str, Any] | None:
+    try:
+        return watch(_history(db, payer, now), now) if watch is not None else None
+    except Exception:  # only a score: a payment must not depend on it
+        log.exception("no risk score for this payment")
+        return None
+
+
+def _history(db: sqlite3.Connection, payer: str, now: int) -> list[Past]:
+    """What this agent paid before, oldest first, across all its mandates."""
+    rows = db.execute(
+        "SELECT paid_at, amount_minor, json_extract(receipt, '$.receipt.payee.id') FROM payments "
+        "WHERE payer = ? AND paid_at > ? ORDER BY paid_at DESC, rowid DESC LIMIT ?",
+        (payer, now - HISTORY_SECONDS, MAX_HISTORY),
+    ).fetchall()
+    return [Past(*row) for row in reversed(rows)]
 
 
 def _spend_state(db: sqlite3.Connection, mandate_id: str | None, now: int) -> SpendState:

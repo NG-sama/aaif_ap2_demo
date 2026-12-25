@@ -23,7 +23,8 @@ from .guard import approvals, audit
 from .guard.enforce import explain, find_mandate, refusal, status_result
 from .guard.ledger import Ledger, Payment, Settlement
 from .guard.mandate import Mandate, MandateError
-from .guard.policy import Decision, Outcome, PaymentRequest, Reason, SpendState, evaluate
+from .guard.policy import Decision, Outcome, PaymentRequest, Reason, SpendState, evaluate, review_limit
+from .guard.risk import Past, ShadowScorer
 
 log = logging.getLogger(__name__)
 
@@ -49,6 +50,7 @@ class PaymentDesk:
         self._audit = audit.AuditLog(settings.audit_log_path, server_key)
         self._ledger = Ledger(settings.ledger_path)
         self._approvals = approvals.ApprovalQueue(settings.ledger_path)  # same file, so one transaction
+        self._scorer = ShadowScorer() if settings.risk_shadow else None
         self._carts: dict[str, dict[str, Any]] = {}
 
     def balance(self, account: str) -> float | None:
@@ -101,6 +103,7 @@ class PaymentDesk:
                     mandate_id=settlement.mandate_id,
                     approval_id=settlement.approval_id,
                     guard_duration_us=(time.perf_counter_ns() - started) // 1000,
+                    risk=settlement.risk,
                 )
             )
             return settlement
@@ -218,6 +221,15 @@ class PaymentDesk:
                 now=now,
             )
 
+        def watch(history: list[Past], now: int) -> dict[str, Any] | None:
+            return self._scorer(
+                history,
+                now=now,
+                amount_minor=cart["total_minor"],
+                payee_id=(cart["payee"] or {}).get("id"),
+                limit=review_limit(mandate),
+            )
+
         mandate_id = mandate.mandate_id if mandate else None
         return self._ledger.settle(
             Payment(cart_id, payer, mandate_id, cart["total_minor"]),
@@ -226,6 +238,7 @@ class PaymentDesk:
                 principal, cart, mandate_id, approval_id, decision_id, now
             ),
             resolve=resolve if mandate else None,
+            watch=watch if mandate and self._scorer else None,
             record=record,
         )
 

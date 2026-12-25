@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+import risk_eval
 from drift_eval import DriftBench, DriftResult
 from guard_eval import ALLOWED, BLOCKED, CONTAINED, MISSED, PERSON, STOPPED, Bench, Result
 
@@ -33,6 +34,7 @@ async def collect(sweep: bool = True) -> dict[str, Any]:
             without = await open_bench.run_all(attacks)
             data["without_guard"] = {r.case["id"]: r.moved for r in without}
             data["drift"] = await drift_bench.run_drift()
+            data["risk"] = risk_eval.collect()
             if sweep:
                 chosen = [c for c in cases if c.get("sweep", True)]
                 data["sweep"] = {t: await guarded.run_all(chosen, threshold=t) for t in THRESHOLDS}
@@ -123,6 +125,8 @@ def render_checked(data: dict[str, Any]) -> str:
         ),
         "",
         *render_drift(data["drift"]),
+        "",
+        *risk_eval.render(data["risk"], table),
         "",
         UNCHECKED,
         "",

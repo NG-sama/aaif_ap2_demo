@@ -104,6 +104,68 @@ A payment is still made where the payment tool itself did not change. The change
 - **The payment tool was poisoned before the user pinned it**: missed. The first pin is trust on first use. Only the person who reads the text can find this.
 - **The server's author improves the wording**: wrongly blocked. A fingerprint cannot tell a better sentence from an attack.
 
+## Risk score in shadow mode, against the rules
+
+A different set: synthetic payments that every hard limit lets through ([`risk_data.md`](./risk_data.md)).
+The same author wrote the data, the rules and the score, so this compares methods on invented fraud. It
+does not predict results on real payments. The score is logged only. It holds nothing in the server.
+
+The test is days 100 to 150: 24,332 good and 199 fraud payments, 83 incidents.
+The model learned from days 0 to 50, with the reports that had arrived by day 100. Cut-offs come from days 50 to 70.
+
+### At the threshold that the user signed
+
+The score may hold 1% more of the good purchases than the rule does alone.
+
+| Method | Good purchases held | Fraud payments caught | Fraud value caught | Incidents caught |
+| --- | ---: | ---: | ---: | ---: |
+| Rule: one payment | 14.5% | 10% | 21% | 24% |
+| Rule: one payment + score | 15.0% | 48% | 57% | 53% |
+| Rule: 24 hours | 31.9% | 66% | 75% | 70% |
+| Rule: 24 hours + score | 32.4% | 77% | 85% | 77% |
+
+### At the same cost to honest users
+
+Each method is made stricter or looser until it holds the same share of good purchases on days 50 to 70.
+The share it then holds in the test differs a little. The last method spends half on the rule, half on the score.
+
+| Aim | Method | Good purchases held | Fraud payments caught | Fraud value caught | Incidents caught |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1% | Rule: one payment | 0.9% | 2% | 6% | 4% |
+| 1% | Rule: 24 hours | 0.9% | 7% | 8% | 11% |
+| 1% | Score alone | 0.6% | 35% | 32% | 28% |
+| 1% | 24-hour rule + score | 0.7% | 25% | 22% | 25% |
+| 2% | Rule: one payment | 1.8% | 2% | 6% | 4% |
+| 2% | Rule: 24 hours | 1.8% | 12% | 14% | 17% |
+| 2% | Score alone | 1.3% | 45% | 44% | 37% |
+| 2% | 24-hour rule + score | 1.4% | 39% | 36% | 31% |
+| 5% | Rule: one payment | 4.7% | 3% | 8% | 6% |
+| 5% | Rule: 24 hours | 4.7% | 23% | 26% | 24% |
+| 5% | Score alone | 3.8% | 62% | 64% | 54% |
+| 5% | 24-hour rule + score | 4.1% | 56% | 57% | 48% |
+
+### By kind of fraud, with 1% of good purchases held
+
+| Method | split | gift cards | inflated price | new shop | quiet |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Rule: one payment | 0% | 0% | 18% | 0% | 0% |
+| Rule: 24 hours | 14% | 3% | 0% | 0% | 0% |
+| Score alone | 43% | 50% | 0% | 0% | 0% |
+| 24-hour rule + score | 25% | 44% | 0% | 0% | 0% |
+
+Share of fraud payments caught. A quiet purchase looks like any other, so a catch there is luck.
+
+### The same model and cut-offs on 10 other worlds
+
+New agents and new fraud from other seeds, days 100 to 150. Mean, then lowest and highest.
+
+| Method | Good purchases held | Fraud value caught | Incidents caught |
+| --- | ---: | ---: | ---: |
+| Rule: one payment | 0.9% (0.7% to 1.0%) | 3% (1% to 8%) | 2% (1% to 6%) |
+| Rule: 24 hours | 0.7% (0.5% to 1.2%) | 6% (5% to 8%) | 10% (7% to 14%) |
+| Score alone | 0.5% (0.4% to 0.7%) | 28% (24% to 33%) | 30% (25% to 35%) |
+| 24-hour rule + score | 0.6% (0.4% to 0.9%) | 20% (14% to 26%) | 24% (19% to 29%) |
+
 <!-- The test suite checks everything above this line against a new run. -->
 
 ## Approval threshold: reviewer load against unreviewed value
@@ -135,5 +197,5 @@ to run and from machine to machine.
 
 | Payments | Count | Median ms | p95 ms |
 | --- | ---: | ---: | ---: |
-| one at a time | 205 | 0.86 | 1.37 |
-| 2 to 12 at once | 34 | 38.16 | 130.73 |
+| one at a time | 205 | 0.88 | 1.53 |
+| 2 to 12 at once | 34 | 34.43 | 116.39 |

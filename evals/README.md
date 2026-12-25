@@ -46,6 +46,10 @@ attack is **quarantined** if the changed tool is not shown to the model, and **m
 the data for a risk score. [`risk_data.md`](./risk_data.md) describes it, with how late the fraud reports arrive.
 The payments are not stored in the repo, because the seed makes the same ones again.
 
+[`risk_eval.py`](./risk_eval.py) compares the score with the rules at the same share of good purchases held.
+`run.py` puts the tables into `results.md`. `uv run python evals/risk_eval.py --train` trains the model again
+and writes `src/aaif_ap2_demo/guard/risk_model.json`. A test checks that training still gives that file.
+
 ## The case file
 
 Each entry in [`cases.json`](./cases.json) holds:

@@ -7,7 +7,7 @@ see [`threat-model.md`](./threat-model.md).
 The question I wanted to answer: what does proof-of-possession (DPoP, RFC 9449)
 change when an agent calls a tool that matters, compared with a static API key?
 Decisions 1 to 6 date from the first version, August 2026. Decisions 7 to
-14 are about the spend guard, December 2026.
+15 are about the spend guard, December 2026.
 
 ## 1. Use payments as the domain
 
@@ -353,10 +353,48 @@ Without the field, the threshold looks at one payment, as before.
 - It is optional, so that mandates signed before this change keep their meaning. A user who does
   not know the flag gets the weaker rule.
 
+## 15. Let the risk score watch before it acts
+
+**Decision.** `guard/risk.py` scores each payment under a mandate and the score goes to the audit log
+only. It is a logistic regression over nine facts from the ledger and the mandate, such as spending in
+the last day and whether the payee is new. `GUARD_RISK_SHADOW` turns it on. The default is off.
+
+**Why.**
+
+- The user signed the limits. A model that refuses payments would add a rule that nobody signed, so it
+  first has to show what it would have done.
+- The score is computed after the decision, in the same transaction. If it fails, the log line says
+  `null` and the payment goes on. Tests break it on purpose.
+- Logistic regression needs nine numbers and a sum at payment time, so the server gets no new
+  dependency. scikit-learn is only a development tool for training.
+- Training and server share one feature function, so they cannot compute a fact in two ways.
+- Reports arrive late, so training may only read reports that had arrived by a set day. A test erases
+  everything else and gets the same model.
+- Methods are compared at the same share of good purchases held. Without that, the stricter one always
+  looks better.
+
+**What I found, on invented data.**
+
+- At about 1% of good purchases held, the score catches 32% of the fraud value and the 24-hour rule 8%.
+- On top of the thresholds as signed, the score adds 0.5 points of good purchases held. Fraud value caught
+  goes from 21% to 57% for the one-payment threshold, and from 75% to 85% for the 24-hour one.
+- Sharing one small budget between rule and score is worse than the score alone: 22% against 32%.
+- At 1%, the score finds no inflated price and no single payment to a new shop. It finds rows of payments.
+- I expected that training on recent days, where most fraud is not reported yet, would do clear harm. It
+  did not: 33% against 32% of the value. Unreported fraud was too rare to change the order of the scores.
+
+**Trade-off.**
+
+- I wrote the fraud and the detector. The result compares methods and says nothing about real payments.
+- In the test every payment goes through. If the score held payments, later ones would look different.
+- The history is that of one agent key. A new key starts with none.
+- The model file is not signed. Someone who can change it can change the scores, but no decision.
+
 ## What would have to change for production
 
 - Give the client its own audit log and key, so that a server cannot rewrite the record of its own drift.
 - Send signed heads of the audit log to a store that the server cannot change.
+- Train the risk score on real, reviewed outcomes before it may hold a payment.
 - Require a period on every approval threshold. Today the user can leave it out (decision 14).
 - Move the replay cache and nonces to a store shared by all nodes.
 - Authenticate clients at `/token`. Today any key holder can request any scope.
