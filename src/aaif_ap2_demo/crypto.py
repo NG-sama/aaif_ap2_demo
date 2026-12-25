@@ -46,6 +46,15 @@ def _json_compact(obj: Any) -> bytes:
     return json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
+def is_numeric_date(value: object) -> bool:
+    """A JSON number usable as a time claim (RFC 7519 section 2).
+
+    ``bool`` is an ``int`` in Python, so it is excluded by name. The bound refuses NaN, infinities and integers too
+    large for float arithmetic.
+    """
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and -(2**53) < value < 2**53
+
+
 # --------------------------------------------------------------------------- #
 # Key handling
 # --------------------------------------------------------------------------- #
@@ -66,8 +75,12 @@ def public_jwk(key: ec.EllipticCurvePrivateKey | ec.EllipticCurvePublicKey) -> d
 
 
 def jwk_to_public_key(jwk: dict[str, str]) -> ec.EllipticCurvePublicKey:
-    if jwk.get("kty") != "EC" or jwk.get("crv") != JWK_CRV:
-        raise ValueError(f"unsupported jwk: {jwk.get('kty')}/{jwk.get('crv')}")
+    """Raise ``ValueError`` for anything but a well-formed P-256 public key."""
+    if not isinstance(jwk, dict) or not all(isinstance(jwk.get(m), str) for m in ("kty", "crv", "x", "y")):
+        raise ValueError("jwk needs the string members kty, crv, x and y")
+    if jwk["kty"] != "EC" or jwk["crv"] != JWK_CRV:
+        # The values are not echoed: error text ends up in a response header.
+        raise ValueError(f"unsupported jwk: need EC/{JWK_CRV}")
     x = int.from_bytes(b64u_decode(jwk["x"]), "big")
     y = int.from_bytes(b64u_decode(jwk["y"]), "big")
     return ec.EllipticCurvePublicNumbers(x, y, _CURVE).public_key()
@@ -148,30 +161,34 @@ class JWSError(ValueError):
     """Signature did not verify, or the compact serialization was malformed."""
 
 
+def _decode_object(segment: str) -> dict[str, Any]:
+    """Decode one JWS segment, which must be a JSON object. This is where untrusted input gets its shape."""
+    try:
+        value = json.loads(b64u_decode(segment))
+    except (ValueError, RecursionError) as exc:  # RecursionError: very deep nesting
+        raise JWSError("JWS segment is not readable JSON") from exc
+    if not isinstance(value, dict):
+        raise JWSError("JWS segment is not a JSON object")
+    return value
+
+
 def jws_verify(compact: str, key: ec.EllipticCurvePublicKey) -> tuple[dict[str, Any], dict[str, Any]]:
     try:
         h_b64, p_b64, s_b64 = compact.split(".")
     except ValueError as exc:
         raise JWSError("not a 3-part compact JWS") from exc
-    signing_input = f"{h_b64}.{p_b64}".encode("ascii")
     try:
+        signing_input = f"{h_b64}.{p_b64}".encode("ascii")
         key.verify(_raw_to_der(b64u_decode(s_b64)), signing_input, ec.ECDSA(hashes.SHA256()))
     except (InvalidSignature, ValueError) as exc:
         raise JWSError("signature verification failed") from exc
-    try:
-        return json.loads(b64u_decode(h_b64)), json.loads(b64u_decode(p_b64))
-    except json.JSONDecodeError as exc:
-        raise JWSError("header/payload not JSON") from exc
+    return _decode_object(h_b64), _decode_object(p_b64)
 
 
 def peek_jws_header(compact: str) -> dict[str, Any]:
     """Read the JOSE header WITHOUT verifying — needed because the verifying key
     (`jwk`) lives inside the header of a DPoP proof."""
-    try:
-        h_b64 = compact.split(".", 1)[0]
-        return json.loads(b64u_decode(h_b64))
-    except (ValueError, json.JSONDecodeError) as exc:
-        raise JWSError("cannot read JWS header") from exc
+    return _decode_object(compact.split(".", 1)[0])
 
 
 # --------------------------------------------------------------------------- #
