@@ -19,6 +19,8 @@ from . import crypto
 from .config import DEV_KEYS_DIR
 
 _AS_KEY_PATH = DEV_KEYS_DIR / "as_signing_key.pem"
+# Clocks differ a little and can step back (RFC 7519, section 4.1.5). Expiry gets no such tolerance.
+NBF_LEEWAY_SECONDS = 5
 
 
 class TokenError(ValueError):
@@ -65,10 +67,15 @@ def verify_access_token(token: str, *, audience: str, now: int | None = None) ->
 
     if claims.get("aud") != audience:
         raise TokenError("wrong audience")
-    if not isinstance(claims.get("exp"), (int, float)) or now >= claims["exp"]:
+    if not crypto.is_numeric_date(claims.get("exp")) or now >= claims["exp"]:
         raise TokenError("token expired")
-    if isinstance(claims.get("nbf"), (int, float)) and now < claims["nbf"]:
+    nbf = claims.get("nbf", 0)
+    if not crypto.is_numeric_date(nbf) or now < nbf - NBF_LEEWAY_SECONDS:
         raise TokenError("token not yet valid")
-    if "cnf" not in claims or "jkt" not in claims["cnf"]:
+    # The resource server reads these two after verification.
+    if not isinstance(claims.get("sub"), str) or not isinstance(claims.get("scope", ""), str):
+        raise TokenError("sub and scope must be strings")
+    cnf = claims.get("cnf")
+    if not isinstance(cnf, dict) or not isinstance(cnf.get("jkt"), str):
         raise TokenError("token is not DPoP-bound (no cnf.jkt)")
     return claims
