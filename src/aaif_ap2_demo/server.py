@@ -19,6 +19,8 @@ Payments tools (an AP2-flavoured toy)
 ``authorize_payment`` consequential   (needs ``payments:write``) -- pays a cart
                                       once and returns a signed receipt naming
                                       the principal, or a structured refusal.
+``payment_status``    read            (needs ``payments:read``) -- where the
+                                      caller's payment stands. No tool approves.
 ``whoami``            read            -- echoes the resolved principal.
 """
 
@@ -108,7 +110,8 @@ def build_mcp(settings: Settings) -> MCPServer:
     @mcp.tool(
         description="Pay a cart, up to max_amount dollars. Consequential: needs payments:write. "
         "Returns a signed receipt naming the caller. A repeat for a paid cart returns the same receipt. "
-        "Otherwise returns outcome (deny or needs_approval), reason codes and a message; no money moved."
+        "Otherwise returns outcome (deny or needs_approval), reason codes and a message; no money moved. "
+        "After needs_approval, a person decides outside this server: poll payment_status, or call this again."
     )
     def authorize_payment(cart_id: str, max_amount: float, ctx: Context) -> dict[str, Any]:
         try:
@@ -119,6 +122,20 @@ def build_mcp(settings: Settings) -> MCPServer:
         result, record = desk.authorize(principal, cart_id, max_amount)
         arguments = {"cart_id": cart_id, "max_amount": max_amount}
         append_event(tool="authorize_payment", principal=principal, arguments=arguments, result=record)
+        return result
+
+    @mcp.tool(
+        description="Where your payment of a cart stands: paid, pending, approved, denied, expired or "
+        "not_requested. Changes nothing. Needs payments:read."
+    )
+    def payment_status(cart_id: str, ctx: Context) -> dict[str, Any]:
+        try:
+            principal = _principal_from_ctx(ctx)
+            _require_scope(principal, READ_SCOPE)
+        except ToolAuthError as exc:
+            return {"error": str(exc)}
+        result = desk.status(principal, cart_id)
+        append_event(tool="payment_status", principal=principal, arguments={"cart_id": cart_id}, result=result)
         return result
 
     @mcp.tool(description="Echo the principal the server resolved for this call.")

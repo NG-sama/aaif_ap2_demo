@@ -33,7 +33,7 @@ which is the thing a `"static"` key cannot give you.
 
 ## When the caller is genuine but should not pay
 
-Scenario 6 covers what authentication cannot: an agent with a valid key that was
+Scenarios 6 and 7 cover what authentication cannot: an agent with a valid key that was
 talked into a payment. This applies when `GUARD_ENABLED=1`.
 
 | Attempt | Server response |
@@ -45,6 +45,13 @@ talked into a payment. This applies when `GUARD_ENABLED=1`.
 | offset a price with a negative line | `cart_invalid` |
 | point at a looser mandate | not possible; the proven key selects the mandate |
 | probe for the limits | no numbers in results. Reason codes still differ, so repeated tries can narrow a limit down. They are visible in `audit.log` |
+| get a cheap cart approved, then change or swap it | the approval is void or does not apply; it is signed over cart id, items hash, amount, payee, agent key and mandate |
+| approve its own payment | no tool or route approves, and the statement must be signed by the mandate's issuer |
+| mark a request approved in the database | `approval_invalid`; the signature is checked, not the state |
+| use an approval twice, or after its deadline | it is used up in the same transaction as the payment, and the deadline is signed |
+| use an approval to pass the budget, cap, payee list or expiry | those still deny; an approval lifts only the threshold |
+| write a cart line that looks like the approval prompt | agent text is quoted ASCII on one line, and the signed facts come last |
+| flood the person with requests | at most 5 wait per mandate, then `approval_queue_full` |
 
 ## Mapping to AP2 (Google's Agent Payments Protocol)
 
@@ -73,6 +80,8 @@ Okta Agent SSO, and the MCP identity roadmap all build on.
 - The guard trusts its files. Someone who can write to the mandate folder can put
   back an older mandate that has not expired. Someone who can delete the ledger
   resets all spending.
+- An approval is only as good as the reading. A person can still be persuaded by an
+  honest-looking cart, and `approvals approve --yes` skips the question.
 - The agent states item prices, so the guard limits how much is paid, not whether
   the price is fair.
 - PEM keys on disk in `.dev-keys/`; compromise of the client host = compromise

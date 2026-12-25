@@ -7,6 +7,7 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
+from . import approvals
 from .mandate import Mandate, MandateError, verify_mandate
 from .policy import APPROVAL_REQUIRED, Decision, Outcome
 
@@ -33,6 +34,9 @@ _MESSAGES = {
     "merchant_category_blocked": "The user has blocked this kind of merchant.",
     "currency_mismatch": "The mandate is for a different currency.",
     APPROVAL_REQUIRED: "This payment needs a person to approve it. No money has moved.",
+    approvals.DENIED: "A person denied this payment. Do not ask again for the same thing.",
+    approvals.INVALID: "The approval does not match this payment, so it was not used.",
+    approvals.QUEUE_FULL: "Too many payments already wait for a person. This one was not added.",
     "spend_state_unavailable": "The payment ledger is unavailable. No new payment was confirmed.",
     "cart_unknown": "There is no such cart.",
     "cart_invalid": "The cart is not valid.",
@@ -66,6 +70,23 @@ def find_mandate(principal: dict[str, Any], *, directory: Path, trusted_issuers:
     return verify_mandate(token, trusted_issuers=trusted_issuers)
 
 
+_STATUS_MESSAGES = {
+    "paid": "This cart is paid. Call authorize_payment again to get the receipt.",
+    "pending": "Waiting for a person. No money has moved.",
+    "approved": "A person approved this. Call authorize_payment to pay; every limit is checked again.",
+    "denied": "A person denied this payment.",
+    "expired": "The request or its approval ran out. Call authorize_payment to ask again.",
+    "not_requested": "No approval was requested by this key for this cart.",
+}
+
+
+def status_result(cart_id: str, status: str, request: approvals.ApprovalRequest | None = None) -> dict[str, Any]:
+    result = {"cart_id": cart_id, "status": status, "message": _STATUS_MESSAGES[status]}
+    if request is not None:
+        result |= {"approval_id": request.approval_id, "expires_at": request.expires_at}
+    return result
+
+
 def refusal(*codes: str, detail: str | None = None) -> dict[str, Any]:
     """A structured "no". ``detail`` may only repeat what the agent itself sent."""
     message = " ".join(dict.fromkeys(_MESSAGES.get(c, "The user's mandate does not allow this.") for c in codes))
@@ -76,7 +97,7 @@ def refusal(*codes: str, detail: str | None = None) -> dict[str, Any]:
     }
 
 
-def explain(decision: Decision) -> dict[str, Any]:
+def explain(decision: Decision, approval_id: str | None = None) -> dict[str, Any]:
     """What the agent may see of a decision that did not pay.
 
     ``Reason.detail`` holds limits and totals, so it goes to the audit log only.
@@ -85,7 +106,7 @@ def explain(decision: Decision) -> dict[str, Any]:
     """
     codes = list(dict.fromkeys(r.code for r in decision.reasons))
     if decision.outcome is Outcome.NEEDS_APPROVAL:
-        return {**refusal(*codes), "outcome": decision.outcome.value, "status": "pending"}
+        return {**refusal(*codes), "outcome": decision.outcome.value, "status": "pending", "approval_id": approval_id}
     other = [c for c in codes if c not in _AMOUNT_REASONS and c != APPROVAL_REQUIRED]
     amount = [c for c in _AMOUNT_REASONS if c in codes]
     return refusal(*(other or amount[:1]))

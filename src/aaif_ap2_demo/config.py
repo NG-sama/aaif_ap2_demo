@@ -81,6 +81,9 @@ class Settings:
         default_factory=lambda: Path(_s("GUARD_MANDATE_DIR", str(DEV_KEYS_DIR / "mandates")))
     )
 
+    # How long a person has to approve, and the agent then has to pay. One deadline covers both.
+    guard_approval_ttl: int = field(default_factory=lambda: _i("GUARD_APPROVAL_TTL", 900))
+
     # Records every payment, with the guard on or off. Deleting it forgets all spending.
     ledger_path: Path = field(default_factory=lambda: Path(_s("GUARD_LEDGER_PATH", str(REPO_ROOT / "guard-ledger.db"))))
 

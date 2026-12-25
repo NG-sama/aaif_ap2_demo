@@ -16,7 +16,7 @@ def allow(state, now):
 
 
 def pay(ledger, cart_id="c1", *, payer="agent", mandate_id="m", amount=100, decide=allow):
-    make_receipt = lambda now: {"receipt": {"cart_id": cart_id, "at": now}}
+    make_receipt = lambda now, approval_id: {"receipt": {"cart_id": cart_id, "at": now}}
     return ledger.settle(Payment(cart_id, payer, mandate_id, amount), decide=decide, make_receipt=make_receipt)
 
 
@@ -86,7 +86,7 @@ def test_a_receipt_is_not_given_to_another_caller(tmp_path):
 def test_a_failure_while_signing_records_nothing(tmp_path):
     ledger = Ledger(tmp_path / "l.db")
 
-    def broken(now):
+    def broken(now, approval_id):
         raise RuntimeError("no key")
 
     with pytest.raises(RuntimeError):

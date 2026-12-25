@@ -19,6 +19,7 @@ SCENARIOS = [
     "04_dpop_replayed_proof",
     "05_dpop_token_expiry",
     "06_mandate_over_cap",
+    "07_approval_queue",
 ]
 
 
