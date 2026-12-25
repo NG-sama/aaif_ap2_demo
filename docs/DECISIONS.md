@@ -438,6 +438,8 @@ back when the guard asks. The guard then checks it again, by decision 16. The co
   app or an extension would.
 - The shop's name and the reasons are not signed. The page says so.
 - GraphQL is more than two screens need. I chose it to have one typed schema for the page and the guard.
+- The console sees every held cart of its users, and the shop names. Run your own if that matters.
+- The guard asks every three seconds. That is simple, and a decision arrives a little late.
 - Challenges use a secret that lives in memory. A restart or a second server makes open ones fail, and the
   person has to try again.
 

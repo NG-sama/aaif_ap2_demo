@@ -23,3 +23,8 @@ updates:
     groups:
       dependencies:
         patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /console
+    schedule:
+      interval: weekly

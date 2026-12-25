@@ -1,41 +1,25 @@
 // The built page in a real browser, against the real server.
-import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { createServer, type AddressInfo } from "node:net";
-import { once } from "node:events";
-import { type Browser, chromium, type Page } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { verify } from "../shared/jws.ts";
 import { MANDATE_TYP } from "../shared/mandate.ts";
+import { openBrowser, startConsole } from "./browser.ts";
 
 const shots = process.env.SCREENSHOTS; // a folder, to look at the pages afterwards
 let browser: Browser;
-let server: ReturnType<typeof spawn>;
+let stop: () => void;
 let origin: string;
 const faults: string[] = [];
 
-async function freePort() {
-  const probe = createServer().listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const { port } = probe.address() as AddressInfo;
-  probe.close();
-  return port;
-}
-
 beforeAll(async () => {
-  const port = await freePort();
-  origin = `http://localhost:${port}`;
-  const { DATABASE_URL: _, ...env } = process.env;
-  server = spawn("node", ["server/main.ts"], { env: { ...env, PORT: String(port), CONSOLE_ORIGIN: origin }, stdio: ["ignore", "pipe", "inherit"] });
-  await once(server.stdout!, "data");
-  // GitHub's runners have Chrome. Elsewhere, name any Chromium with CHROME_PATH.
-  const { CHROME_PATH: executablePath } = process.env;
-  browser = await chromium.launch(executablePath ? { executablePath } : { channel: "chrome" });
+  ({ origin, stop } = await startConsole());
+  browser = await openBrowser();
   if (shots) await mkdir(shots, { recursive: true });
 }, 30_000);
 afterAll(async () => {
   await browser?.close();
-  server?.kill();
+  stop?.();
 });
 
 async function visitor(options: Parameters<Browser["newContext"]>[0] = {}): Promise<Page> {
@@ -99,9 +83,10 @@ it("signs a limit, connects a guard and forgets the key", async () => {
   await page.getByText("The agent's key thumbprint has 43").waitFor();
   await page.getByLabel("Agent key thumbprint").fill("A".repeat(43));
   await page.getByRole("button", { name: "Sign this limit" }).click();
+  await page.getByText("You signed the limit").waitFor();
   const [install, mandate] = await page.locator("[aria-labelledby=limit] .copyable code").allInnerTexts();
   const { claims, jkt } = await verify(mandate!, MANDATE_TYP);
-  expect(install).toBe(`dpop-demo mandate install mandate.jws --trust ${jkt}`);
+  expect(install).toBe(`dpop-demo mandate install mandate.jws --trust=${jkt}`);
   expect(claims).toMatchObject({ iss: jkt, cnf: { jkt: "A".repeat(43) } });
 
   await page.getByLabel("Name of the guard").fill("Home server");

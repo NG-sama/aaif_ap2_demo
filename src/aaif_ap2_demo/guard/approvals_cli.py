@@ -1,4 +1,4 @@
-"""``dpop-demo approvals list | show | approve | deny | submit``: where a person decides.
+"""``dpop-demo approvals list | show | approve | deny | submit | sync``: where a person decides.
 
 The agent wrote the cart lines, so they may try to talk to the reader. Every such
 value is printed as quoted ASCII, shortened to fit on its own line. It cannot start
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sqlite3
 import sys
 import time
@@ -23,6 +24,8 @@ from .. import crypto
 from ..config import load_settings
 from .approvals import ApprovalError, ApprovalQueue, ApprovalRequest, State
 from .cli import USER_KEY_PATH
+from .console_sync import TOKEN_VARIABLE, ConsoleError, Refused, open_client, sync
+from .enforce import is_thumbprint
 
 
 def add_parser(sub: argparse._SubParsersAction) -> None:
@@ -38,6 +41,15 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     deny = actions.add_parser("deny", help="refuse a request, or take back an unused approval")
     submit = actions.add_parser("submit", help="take a decision that the person signed on another device")
     submit.add_argument("file", type=argparse.FileType(encoding="ascii"), help="file with the statement, - for stdin")
+    carry = actions.add_parser(
+        "sync", help=f"report requests to the approval console and fetch decisions; the token is in {TOKEN_VARIABLE}"
+    )
+    carry.add_argument("--console", required=True, metavar="URL")
+    carry.add_argument(
+        "--user", required=True, metavar="JKT", help="report only what this key decides; write --user=JKT"
+    )
+    carry.add_argument("--every", type=int, default=3, metavar="SECONDS")
+    carry.add_argument("--once", action="store_true", help="stop after one round")
     for p in (show, approve, deny):
         p.add_argument("approval_id")
 
@@ -47,7 +59,7 @@ def run(args: argparse.Namespace) -> None:
         path = load_settings().ledger_path
         if not path.exists():  # opening it would create an empty one and hide a wrong path
             raise ApprovalError(f"there is no ledger at {path}; set GUARD_LEDGER_PATH as the server does")
-        actions = {"list": _list, "show": _show, "approve": _approve, "deny": _deny, "submit": _submit}
+        actions = {"list": _list, "show": _show, "approve": _approve, "deny": _deny, "submit": _submit, "sync": _sync}
         actions[args.action](ApprovalQueue(path), args)
     except (OSError, ValueError, ArithmeticError, sqlite3.Error) as exc:
         sys.exit(f"error: {exc}")
@@ -92,6 +104,43 @@ def _deny(queue: ApprovalQueue, args: argparse.Namespace) -> None:
 def _submit(queue: ApprovalQueue, args: argparse.Namespace) -> None:
     request = queue.submit(args.file.read().strip())
     print(f"{request.state} {request.approval_id}")
+
+
+def _sync(queue: ApprovalQueue, args: argparse.Namespace) -> None:
+    token = os.environ.get(TOKEN_VARIABLE, "")
+    if not token.isascii() or not token.isprintable() or not token:
+        raise ApprovalError(f"put the token that the console showed in {TOKEN_VARIABLE}")
+    if not is_thumbprint(args.user):
+        raise ApprovalError("--user is not a key thumbprint; the console shows yours under Guards")
+    if args.every < 1:
+        raise ApprovalError("--every must be 1 or more")
+    with open_client(args.console, token) as client:
+        if not args.once:
+            print(f"reporting to {args.console}, stop with Ctrl-C", flush=True)
+        before: list[str] = []
+        try:
+            while True:
+                messages: list[str] = []
+                try:
+                    sync(queue, client, args.user, messages.append)
+                except ConsoleError as exc:
+                    if args.once or (isinstance(exc, Refused) and exc.code == "UNAUTHENTICATED"):
+                        raise ApprovalError(_printable(str(exc))) from exc
+                    messages.append(str(exc))
+                for message in messages:
+                    if message not in before:  # a problem that stays would fill the screen
+                        print(_printable(message), flush=True)
+                if args.once:
+                    return
+                before = messages
+                time.sleep(args.every)
+        except KeyboardInterrupt:
+            return
+
+
+def _printable(text: str) -> str:
+    """The console's own words, without anything that could steer the terminal."""
+    return "".join(c if c.isprintable() else "?" for c in text)[:300]
 
 
 def describe(request: ApprovalRequest) -> str:

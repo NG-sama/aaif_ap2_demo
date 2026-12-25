@@ -1,4 +1,4 @@
-"""``dpop-demo mandate create | show | verify | install``."""
+"""``dpop-demo mandate create | show | verify | install | agent-key``."""
 
 from __future__ import annotations
 
@@ -47,11 +47,18 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     create.add_argument("--block-mcc", action="append", default=[], metavar="MCC")
     create.add_argument("--install", action="store_true", help="write it where the server looks, replacing any other")
 
+    agent_key = actions.add_parser("agent-key", help="print the thumbprint of the demo client's key")
+    agent_key.add_argument("--agent-key", type=Path, default=AGENT_KEY_PATH, help="created if missing")
+
     show = actions.add_parser("show", help="print the contents WITHOUT checking the signature")
     verify = actions.add_parser("verify", help="check signature, issuer, times and constraints")
     install = actions.add_parser("install", help="put a mandate that was signed elsewhere where the server looks")
     install.add_argument(
-        "--trust", action="append", required=True, metavar="JKT", help="the thumbprint shown on the user's device"
+        "--trust",
+        action="append",
+        required=True,
+        metavar="JKT",
+        help="the thumbprint shown on the user's device; write --trust=JKT, because it can start with a dash",
     )
     for p in (show, verify, install):
         p.add_argument("file", type=Path, help="file holding the mandate")
@@ -61,7 +68,8 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
 
 def run(args: argparse.Namespace) -> None:
     try:
-        {"create": _create, "show": _show, "verify": _verify, "install": _install}[args.action](args)
+        actions = {"create": _create, "show": _show, "verify": _verify, "install": _install, "agent-key": _agent_key}
+        actions[args.action](args)
     except (OSError, ValueError) as exc:
         sys.exit(f"error: {exc}")
 
@@ -78,6 +86,10 @@ def _create(args: argparse.Namespace) -> None:
         print(token)
         return
     _write(token, agent_jkt, crypto.key_thumbprint(user_key))
+
+
+def _agent_key(args: argparse.Namespace) -> None:
+    print(crypto.key_thumbprint(crypto.load_or_create_private_key(args.agent_key)))
 
 
 def _install(args: argparse.Namespace) -> None:

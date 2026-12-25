@@ -162,7 +162,8 @@ in [`docs/usage.md`](docs/usage.md#pinning-the-tools). It is **off by default**.
 
 - **Before:** the user chooses the limits and signs the mandate.
 - **During:** a payment above the threshold waits, 15 minutes by default. The person reads
-  the cart in a terminal and signs or refuses it. The agent has no tool that approves.
+  the cart in a terminal, or in the [approval console](console/README.md) on a phone, and signs or refuses it.
+  The agent has no tool that approves.
 - **After:** the person checks the signed log with `dpop-demo audit verify`, and reads what
   was paid with `dpop-demo audit report`.
 
@@ -255,6 +256,6 @@ src/aaif_ap2_demo/
 scenarios/           the eight scripts + run_all.py + _harness.py + demo_spend_guard.py
 evals/               attack and purchase cases, runner, results.md
 tests/               pytest
-console/             web service where a person signs decisions (TypeScript, GraphQL, PostgreSQL)
+console/             web service where a person signs decisions (TypeScript, React, GraphQL, PostgreSQL)
 docs/                DECISIONS.md · usage.md · architecture.md · audit-log-schema.md · dpop-vs-bearer.md · threat-model.md · references.md
 ```
