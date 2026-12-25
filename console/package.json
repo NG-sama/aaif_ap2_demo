@@ -1,0 +1,29 @@
+{
+  "name": "approval-console",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Web console where a person signs or refuses the payments that the spend guard holds.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.21.0",
+  "scripts": {
+    "dev:server": "node --watch server/main.ts",
+    "start": "node server/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "graphql": "^17.1.0",
+    "graphql-yoga": "^6.2.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -255,5 +255,6 @@ src/aaif_ap2_demo/
 scenarios/           the eight scripts + run_all.py + _harness.py + demo_spend_guard.py
 evals/               attack and purchase cases, runner, results.md
 tests/               pytest
+console/             web service where a person signs decisions (TypeScript, GraphQL, PostgreSQL)
 docs/                DECISIONS.md · usage.md · architecture.md · audit-log-schema.md · dpop-vs-bearer.md · threat-model.md · references.md
 ```

@@ -63,3 +63,12 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-push]
+
+      # Same steps as node-ci.yml.
+      - id: console-ci
+        name: console-ci (lock, typecheck, test)
+        language: system
+        entry: bash -c 'cd console && pnpm install --frozen-lockfile && pnpm typecheck && pnpm test'
+        files: ^(console/|tests/vectors/)
+        pass_filenames: false
+        stages: [pre-push]
