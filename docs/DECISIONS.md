@@ -427,6 +427,8 @@ back when the guard asks. The guard then checks it again, by decision 16. The co
 - A guard only calls out. It needs no open port, and it can sit behind a home router.
 - The device key is also the login: the device signs a random text that works once, for two minutes, on
   this site. There are no passwords, and the console stores only hashes of session and guard tokens.
+- The page checks the hash of the cart lines before it lets anyone sign. It shows hidden characters, such as
+  the ones that reverse the direction of text, because an agent can write to the person through the cart.
 - An owner sees only rows under their own key thumbprint, and every query for requests names the owner.
 
 **Trade-off.**
@@ -434,7 +436,7 @@ back when the guard asks. The guard then checks it again, by decision 16. The co
 - The console also serves the page that signs. Whoever controls the host can change that page and show one
   cart while the device signs another. A browser key that cannot be exported does not stop this. A native
   app or an extension would.
-- The shop's name and the reasons are not signed. The page has to say so.
+- The shop's name and the reasons are not signed. The page says so.
 - GraphQL is more than two screens need. I chose it to have one typed schema for the page and the guard.
 - Challenges use a secret that lives in memory. A restart or a second server makes open ones fail, and the
   person has to try again.
