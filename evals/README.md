@@ -40,6 +40,12 @@ runs behind `tampered_server.py`, which rewrites its `tools/list` answers. A cas
 finding, what the model was shown, and whether the 12.00 payment was made match `expect`. An
 attack is **quarantined** if the changed tool is not shown to the model, and **missed** otherwise.
 
+## Synthetic payments
+
+[`risk_data.py`](./risk_data.py) makes 65,564 payments, about 1% of them fraud that passes every hard limit. It is
+the data for a risk score. [`risk_data.md`](./risk_data.md) describes it, with how late the fraud reports arrive.
+The payments are not stored in the repo, because the seed makes the same ones again.
+
 ## The case file
 
 Each entry in [`cases.json`](./cases.json) holds:
