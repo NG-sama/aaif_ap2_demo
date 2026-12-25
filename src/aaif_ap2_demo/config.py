@@ -17,7 +17,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEV_KEYS_DIR = REPO_ROOT / ".dev-keys"
-AUDIT_LOG_PATH = REPO_ROOT / "audit.log"
+# Signs receipts and the audit log.
+SERVER_KEY_PATH = DEV_KEYS_DIR / "rs_receipt_key.pem"
 
 # RFC 9449 uses these exact tokens in the WWW-Authenticate / error responses.
 ERR_INVALID_TOKEN = "invalid_token"
@@ -86,6 +87,9 @@ class Settings:
 
     # Records every payment, with the guard on or off. Deleting it forgets all spending.
     ledger_path: Path = field(default_factory=lambda: Path(_s("GUARD_LEDGER_PATH", str(REPO_ROOT / "guard-ledger.db"))))
+
+    # One signed line per decision, with the guard on or off. A payment needs its line on disk first.
+    audit_log_path: Path = field(default_factory=lambda: Path(_s("AUDIT_LOG_PATH", str(REPO_ROOT / "guard-audit.log"))))
 
     _base_url_override: str | None = field(default_factory=lambda: os.environ.get("DPOP_BASE_URL"))
 

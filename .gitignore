@@ -26,7 +26,7 @@ htmlcov/
 # --- Demo runtime artefacts ---
 # .dev-keys/ holds generated ES256 keypairs (PEM) - never commit private keys
 .dev-keys/
-audit.log
+guard-audit.log
 # Spend ledger, and the journal files SQLite puts next to it
 guard-ledger.db*
 *.log

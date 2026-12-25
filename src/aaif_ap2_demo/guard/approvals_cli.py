@@ -53,7 +53,7 @@ def run(args: argparse.Namespace) -> None:
 def _list(queue: ApprovalQueue, args: argparse.Namespace) -> None:
     requests = [r for r in queue.list() if args.all or r.state is State.PENDING]
     for r in requests:
-        amount = _money(r.facts.amount_minor, r.facts.currency)
+        amount = money(r.facts.amount_minor, r.facts.currency)
         print(f"{r.approval_id}  {r.state:<8}  {amount:>14}  to {quoted(r.payee_name)}  {_deadline(r)}")
     if not requests:
         print("nothing to show" if args.all else "nothing is waiting for a decision")
@@ -95,7 +95,7 @@ def describe(request: ApprovalRequest) -> str:
     lines += [
         "",
         f"Request   {request.approval_id} ({request.state}, {_deadline(request)})",
-        f"Pay       {_money(facts.amount_minor, facts.currency)}",
+        f"Pay       {money(facts.amount_minor, facts.currency)}",
         f"To        {quoted(request.payee_name)} (merchant id {quoted(facts.payee_id)})",
         f"Agent key {facts.agent_jkt}",
         "Asked because (amounts in cents):",
@@ -117,7 +117,7 @@ def quoted(value: Any, limit: int = 40) -> str:
     return f'"{out}"'
 
 
-def _money(minor: int, currency: str) -> str:
+def money(minor: int, currency: str) -> str:
     return f"{minor // 100}.{minor % 100:02d} {currency}"
 
 

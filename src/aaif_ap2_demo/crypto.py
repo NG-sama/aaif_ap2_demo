@@ -147,7 +147,12 @@ def _raw_to_der(raw_sig: bytes) -> bytes:
 
 
 def jws_sign(header: dict[str, Any], payload: dict[str, Any], key: ec.EllipticCurvePrivateKey) -> str:
-    signing_input = b64u_encode(_json_compact(header)) + "." + b64u_encode(_json_compact(payload))
+    return jws_sign_bytes(header, _json_compact(payload), key)
+
+
+def jws_sign_bytes(header: dict[str, Any], payload: bytes, key: ec.EllipticCurvePrivateKey) -> str:
+    """For a payload whose exact bytes matter, such as a line in the audit log."""
+    signing_input = b64u_encode(_json_compact(header)) + "." + b64u_encode(payload)
     der = key.sign(signing_input.encode("ascii"), ec.ECDSA(hashes.SHA256()))
     return signing_input + "." + b64u_encode(_der_to_raw(der))
 

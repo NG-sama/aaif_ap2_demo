@@ -7,6 +7,7 @@ account. Amounts are integer cents inside; the tools show dollars.
 from __future__ import annotations
 
 import json
+import logging
 import secrets
 import sqlite3
 import time
@@ -18,11 +19,13 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from . import crypto
 from .config import Settings
-from .guard import approvals
+from .guard import approvals, audit
 from .guard.enforce import explain, find_mandate, refusal, status_result
 from .guard.ledger import Ledger, Payment, Settlement
 from .guard.mandate import Mandate, MandateError
-from .guard.policy import Decision, Outcome, PaymentRequest, SpendState, evaluate
+from .guard.policy import Decision, Outcome, PaymentRequest, Reason, SpendState, evaluate
+
+log = logging.getLogger(__name__)
 
 CURRENCY = "USD"
 # Keeps every total far below SQLite's 64-bit integer limit.
@@ -40,9 +43,10 @@ _OPENING_MINOR = {"acct-alice": 250_00, "acct-merchant": 0}
 
 
 class PaymentDesk:
-    def __init__(self, settings: Settings, receipt_key: Callable[[], ec.EllipticCurvePrivateKey]):
+    def __init__(self, settings: Settings, server_key: Callable[[], ec.EllipticCurvePrivateKey]):
         self._settings = settings
-        self._receipt_key = receipt_key
+        self._server_key = server_key
+        self._audit = audit.AuditLog(settings.audit_log_path, server_key)
         self._ledger = Ledger(settings.ledger_path)
         self._approvals = approvals.ApprovalQueue(settings.ledger_path)  # same file, so one transaction
         self._carts: dict[str, dict[str, Any]] = {}
@@ -76,28 +80,69 @@ class PaymentDesk:
         self._carts[cart["cart_id"]] = cart
         return cart
 
-    def authorize(
-        self, principal: dict[str, Any], cart_id: str, max_amount: float
-    ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Pay a cart at most once. Returns (result for the agent, full record for the audit log)."""
+    def authorize(self, principal: dict[str, Any], cart_id: str, max_amount: float) -> dict[str, Any]:
+        """Pay a cart at most once. Every answer has its line in the audit log before it is given."""
+        started = time.perf_counter_ns()
+        decision_id = "dec-" + secrets.token_hex(8)
+
+        def record(settlement: Settlement) -> Settlement:
+            receipt = settlement.receipt["receipt"] if settlement.receipt else None
+            self._audit.append(
+                audit.build_record(
+                    tool="authorize_payment",
+                    principal=principal,
+                    arguments={"cart_id": cart_id, "max_amount": max_amount},
+                    outcome=settlement.decision.outcome,
+                    reasons=settlement.decision.reasons,
+                    facts=receipt or self._carts.get(cart_id),
+                    # A repeat is not a new decision. It names the one that paid.
+                    decision_id=receipt.get("decision_id") if receipt else decision_id,
+                    repeated=settlement.repeated,
+                    mandate_id=settlement.mandate_id,
+                    approval_id=settlement.approval_id,
+                    guard_duration_us=(time.perf_counter_ns() - started) // 1000,
+                )
+            )
+            return settlement
+
         try:
-            settlement = self._settle(principal, cart_id, max_amount)
-        except MandateError as exc:
-            return refusal(exc.code), {**refusal(exc.code), "detail": str(exc)}
-        except sqlite3.Error as exc:
-            result = refusal("spend_state_unavailable")
-            return result, {**result, "detail": str(exc)}
-        if isinstance(settlement, dict):
-            return settlement, settlement
-        if settlement.receipt is None:
-            details = [
-                {"code": r.code, "constraint": r.constraint, "detail": r.detail} for r in settlement.decision.reasons
-            ]
-            record = {"outcome": settlement.decision.outcome.value, "reasons": details}
-            if settlement.approval_id:
-                record["approval_id"] = settlement.approval_id
-            return explain(settlement.decision, settlement.approval_id), record
-        return settlement.receipt, {**settlement.receipt["receipt"], "repeated": settlement.repeated}
+            try:
+                settlement = self._settle(principal, cart_id, max_amount, decision_id, record)
+            except MandateError as exc:
+                settlement = record(_denied(exc.code, str(exc)))
+            except sqlite3.Error as exc:
+                # If COMMIT itself failed, an "allow" line is already there. This one follows it, with a new id.
+                decision_id = "dec-" + secrets.token_hex(8)
+                settlement = record(_denied("spend_state_unavailable", str(exc)))
+        except audit.AuditError as exc:
+            log.error("payment refused: %s", exc)
+            return refusal(audit.UNAVAILABLE)
+        return settlement.receipt or explain(settlement.decision, settlement.approval_id)
+
+    def record_call(
+        self,
+        tool: str,
+        principal: dict[str, Any],
+        arguments: dict[str, Any],
+        result: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Log a call of any other tool, and return its result only if that worked."""
+        reasons = [Reason(code, "") for code in result.get("reasons", ())]
+        content = audit.build_record(
+            tool=tool,
+            principal=principal,
+            arguments=arguments,
+            outcome=result.get("outcome", Outcome.ALLOW),
+            reasons=reasons,
+            facts=result if tool == "create_cart" else self._carts.get(arguments.get("cart_id")),
+            approval_id=result.get("approval_id"),
+        )
+        try:
+            self._audit.append(content)
+        except audit.AuditError as exc:
+            log.error("%s refused: %s", tool, exc)
+            return refusal(audit.UNAVAILABLE)
+        return result
 
     def status(self, principal: dict[str, Any], cart_id: str) -> dict[str, Any]:
         """Where the caller's own payment stands. Changes nothing, so an agent can poll it."""
@@ -114,19 +159,26 @@ class PaymentDesk:
             return refusal(approvals.INVALID)
         return status_result(cart_id, request.state.value, request)
 
-    def _settle(self, principal: dict[str, Any], cart_id: str, max_amount: float) -> Settlement | dict[str, Any]:
+    def _settle(
+        self,
+        principal: dict[str, Any],
+        cart_id: str,
+        max_amount: float,
+        decision_id: str,
+        record: Callable[[Settlement], Settlement],
+    ) -> Settlement:
         payer = _payer(principal)
         # A retry gets its receipt even if the server restarted or the mandate has ended since.
         if earlier := self._ledger.earlier_settlement(cart_id, payer):
-            return earlier
+            return record(earlier)
         cart = self._carts.get(cart_id)
         if cart is None:
-            return refusal("cart_unknown")
+            return record(_denied("cart_unknown", "no such cart in this server"))
         ceiling = _decimal(max_amount)
         if ceiling is None:
-            return refusal("max_amount_invalid")
+            return record(_denied("max_amount_invalid", "not a finite number"))
         if cart["total_minor"] > ceiling * 100:
-            return refusal("max_amount_exceeded")
+            return record(_denied("max_amount_exceeded", "the total is above the agent's own max_amount"))
 
         mandate = self._mandate_for(principal)
 
@@ -170,8 +222,11 @@ class PaymentDesk:
         return self._ledger.settle(
             Payment(cart_id, payer, mandate_id, cart["total_minor"]),
             decide=decide,
-            make_receipt=lambda now, approval_id: self._receipt(principal, cart, mandate_id, approval_id, now),
+            make_receipt=lambda now, approval_id: self._receipt(
+                principal, cart, mandate_id, approval_id, decision_id, now
+            ),
             resolve=resolve if mandate else None,
+            record=record,
         )
 
     def _mandate_for(self, principal: dict[str, Any]) -> Mandate | None:
@@ -190,6 +245,7 @@ class PaymentDesk:
         cart: dict[str, Any],
         mandate_id: str | None,
         approval_id: str | None,
+        decision_id: str,
         now: int,
     ) -> dict[str, Any]:
         payload = {
@@ -201,6 +257,7 @@ class PaymentDesk:
             "items_hash": cart["items_hash"],
             "mandate_id": mandate_id,
             "approval_id": approval_id,
+            "decision_id": decision_id,  # the line in the audit log
             "authorized_by": {
                 "auth": principal.get("auth"),
                 "client_id": principal.get("client_id"),
@@ -211,7 +268,11 @@ class PaymentDesk:
             "authorized_at": now,
         }
         header = {"typ": "receipt+jws", "alg": crypto.JOSE_ALG}
-        return {"receipt": payload, "receipt_jws": crypto.jws_sign(header, payload, self._receipt_key())}
+        return {"receipt": payload, "receipt_jws": crypto.jws_sign(header, payload, self._server_key())}
+
+
+def _denied(code: str, detail: str) -> Settlement:
+    return Settlement(Decision(Outcome.DENY, (Reason(code, detail),)))
 
 
 def _payer(principal: dict[str, Any]) -> str:

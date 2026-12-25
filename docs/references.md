@@ -27,6 +27,16 @@
   <https://datatracker.ietf.org/doc/html/rfc9728>
   The `/.well-known/oauth-protected-resource` document (minimal toy version).
 
+## Audit log
+
+- **RFC 7515, appendix F (detached content)** for the signature in each line, and
+  **RFC 8785 (JSON Canonicalization Scheme)**, followed except for its non-ASCII rule.
+  <https://datatracker.ietf.org/doc/html/rfc8785> → `guard/audit.py`.
+- **OpenTelemetry semantic conventions for GenAI and MCP**, at commit `56cac97`, and
+  the open proposal for authorization decisions, #844. Mapping in
+  [`audit-log-schema.md`](./audit-log-schema.md).
+  <https://github.com/open-telemetry/semantic-conventions-genai>
+
 ## Model Context Protocol
 
 - **MCP roadmap** (the source of the note): <https://blog.modelcontextprotocol.io/posts/mcp-roadmap/>

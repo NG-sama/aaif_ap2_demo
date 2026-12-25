@@ -35,6 +35,7 @@ def settings(tmp_path):
         guard_trusted_issuers=(crypto.key_thumbprint(USER),),
         guard_mandate_dir=tmp_path / "mandates",
         ledger_path=tmp_path / "ledger.db",
+        audit_log_path=tmp_path / "audit.log",
     )
 
 
@@ -45,6 +46,10 @@ def desk(settings):
 
 def new_desk(settings):
     return PaymentDesk(settings, lambda: RECEIPT_KEY)
+
+
+def last_record(settings):
+    return json.loads(settings.audit_log_path.read_text().splitlines()[-1])
 
 
 def install(settings, *constraints, key=USER, agent_jkt=AGENT_JKT, filed_as=AGENT_JKT, now=None):
@@ -58,7 +63,7 @@ def cart(desk, price=10, payee_id="m1", **item):
 
 
 def pay(desk, price=10, payee_id="m1", principal=None):
-    return desk.authorize(principal or dpop(), cart(desk, price, payee_id), 10**9)[0]
+    return desk.authorize(principal or dpop(), cart(desk, price, payee_id), 10**9)
 
 
 def assert_refused(result, *codes, desk):
@@ -160,10 +165,10 @@ def test_a_storage_failure_refuses(settings, desk):
 def test_refusals_hold_no_limits_but_the_audit_record_does(settings, desk):
     install(settings, CAP, *REUSABLE)
     pay(desk, 50)
-    result, record = desk.authorize(dpop(), cart(desk, 49), 100)
+    result = desk.authorize(dpop(), cart(desk, 49), 100)
     assert result["reasons"] == ["budget_exceeded"]
     assert not any(ch.isdigit() for ch in json.dumps(result))
-    assert "5000 spent plus 4900 is above 8000" in json.dumps(record)
+    assert "5000 spent plus 4900 is above 8000" in last_record(settings)["reasons"][0]["detail"]
 
 
 @pytest.mark.parametrize(
@@ -184,15 +189,15 @@ def test_a_retry_returns_the_original_receipt(settings, guard_enabled):
     desk = new_desk(settings)
     install(settings, CAP)  # pays once, so a second real payment would be refused
     cart_id = cart(desk, 10)
-    first, _ = desk.authorize(dpop(), cart_id, 50)
+    first = desk.authorize(dpop(), cart_id, 50)
     mandate_path(settings.guard_mandate_dir, AGENT_JKT).unlink()
 
-    again, record = new_desk(settings).authorize(dpop(), cart_id, 50)
+    again = new_desk(settings).authorize(dpop(), cart_id, 50)
     assert "receipt" in first and again == first
-    assert record["repeated"] is True
+    assert last_record(settings)["repeated"] is True
     assert desk.balance("acct-alice") == 240.0
 
-    stranger, _ = desk.authorize(dpop(OTHER_JKT), cart_id, 50)
+    stranger = desk.authorize(dpop(OTHER_JKT), cart_id, 50)
     assert stranger["reasons"] == ["cart_already_paid"] and "receipt" not in stranger
 
 
@@ -250,11 +255,11 @@ def test_totals_are_exact_cents(desk):
 )
 def test_max_amount_still_applies(settings, desk, max_amount, code):
     install(settings, CAP)
-    assert_refused(desk.authorize(dpop(), cart(desk, 10), max_amount)[0], code, desk=desk)
+    assert_refused(desk.authorize(dpop(), cart(desk, 10), max_amount), code, desk=desk)
 
 
 def test_unknown_cart_is_refused(desk):
-    assert_refused(desk.authorize(dpop(), "cart-nope", 50)[0], "cart_unknown", desk=desk)
+    assert_refused(desk.authorize(dpop(), "cart-nope", 50), "cart_unknown", desk=desk)
 
 
 # --- switching it on ------------------------------------------------------- #

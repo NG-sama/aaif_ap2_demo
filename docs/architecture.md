@@ -11,7 +11,7 @@ Everything runs in one process behind one ASGI app. The only moving parts are:
 | Replay cache / nonce | `replay_cache.py`, `nonce.py` | `jti` seen-set; rotating server `DPoP-Nonce`. |
 | Client | `client_auth.py`, `mcp_client.py` | `httpx2.Auth` implementations: fresh proof per request, automatic nonce retry. |
 | Payment desk | `payments.py` | Sandbox merchant catalog, frozen carts, and the pay-once flow behind the tools. |
-| Spend guard (`GUARD_ENABLED=1`) | `guard/` | `mandate.py` verifies user-signed mandates, `policy.py` decides one payment, `ledger.py` records spending in SQLite, `approvals.py` holds payments that wait for a person, `enforce.py` finds the caller's mandate and words the refusal. |
+| Spend guard (`GUARD_ENABLED=1`) | `guard/` | `mandate.py` verifies user-signed mandates, `policy.py` decides one payment, `ledger.py` records spending in SQLite, `approvals.py` holds payments that wait for a person, `audit.py` writes the signed decision log, `enforce.py` finds the caller's mandate and words the refusal. |
 
 ```mermaid
 flowchart LR
@@ -88,6 +88,7 @@ sequenceDiagram
     participant S as authorize_payment
     participant G as guard
     participant L as SQLite ledger
+    participant A as audit log
     S->>L: is this cart already paid by this caller?
     L-->>S: yes: return the first receipt, stop
     S->>G: find the mandate for the proven jkt, verify it
@@ -95,11 +96,13 @@ sequenceDiagram
     L->>G: spending so far + frozen cart + time
     G-->>L: allow / needs_approval / deny
     L->>L: needs_approval: use a valid approval, or open a request
-    L->>L: allow: record the payment and receipt, COMMIT
+    L->>L: allow: insert the payment and receipt
+    L->>A: append the signed line, wait for the disk
+    L->>L: COMMIT, or roll back if the line failed
     L-->>S: receipt, or a refusal with no payment recorded
 ```
 
-A committed row is the payment. Balances are computed from the same rows. With the
+A committed row is the payment. Refusals before the transaction get their line too, and so do the other tools. Balances are computed from the same rows. With the
 guard off, the mandate steps are skipped and the ledger still pays each cart once.
 
 ## An approval request

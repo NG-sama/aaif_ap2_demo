@@ -44,7 +44,7 @@ uv run dpop-demo serve --mode dpop --port 8080
 uv run dpop-demo call whoami --mode dpop --port 8080
 uv run dpop-demo call create_cart --mode dpop --port 8080 --json '{"payee_id":"m1","items":[{"sku":"book","price":12,"qty":2}]}'
 uv run dpop-demo call authorize_payment --mode dpop --port 8080 --json '{"cart_id":"<id from above>","max_amount":50}'
-cat audit.log        # jkt recorded per call
+uv run dpop-demo audit report   # who asked, what was decided, what was paid
 
 # stop terminal 1, restart in the other mode — note the principal collapses to "static"
 uv run dpop-demo serve --mode bearer --port 8080
@@ -98,13 +98,13 @@ merchants: `m1` Demo Books (5942), `m2` Demo Stationery (5943), `m3` Demo Casino
 
 - Above the approval threshold the outcome is `needs_approval` with status
   `pending`. No money moves until a person approves it, as described below.
-- The result never states a limit or what is left. `audit.log` has the numbers.
+- The result never states a limit or what is left. `guard-audit.log` has the numbers.
 - With the guard on, `bearer` mode cannot pay. A shared key proves no identity, so
   there is no agent key to match with a mandate.
 - With the guard on or off, a cart is paid once. A repeat returns the first receipt.
 
 The names follow AP2 v0.2, but this is not an AP2 implementation. See decisions 7
-to 9 in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+to 10 in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 ### Approving a payment
 
@@ -138,6 +138,22 @@ Approving allows this one payment. Your other limits still apply when it is made
 The agent polls `payment_status`, or calls `authorize_payment` again. It has no tool
 that approves. One approval pays one cart, once, before the deadline.
 
+### Checking what was decided
+
+Every decision is one signed line in `guard-audit.log`, linked to the line before it.
+A payment commits only after its line is on disk. If the line cannot be written, the
+payment is refused with `audit_unavailable`.
+
+```bash
+uv run dpop-demo audit verify                  # names the first line that was changed
+uv run dpop-demo audit report                  # decisions, spending by payee, guard latency
+uv run dpop-demo audit head > head.jws         # keep it on another host
+uv run dpop-demo audit verify --head head.jws
+```
+
+Lines cut off the end cannot be seen in the file alone. That is what the saved head is
+for. Format and limits: [`docs/audit-log-schema.md`](docs/audit-log-schema.md).
+
 ## Layout
 
 ```
@@ -152,11 +168,11 @@ src/aaif_ap2_demo/
   client_auth.py     httpx2.Auth: fresh proof per request, nonce retry
   mcp_client.py      connect over Streamable HTTP; raw_mcp_request for attacker probes
   payments.py        sandbox merchants, carts, pay-once logic behind the tools
-  guard/             signed spending mandates, policy decision, SQLite spend ledger, approval queue
-  cli.py             `dpop-demo serve | call | list-tools | mandate | approvals`
+  guard/             signed spending mandates, policy decision, SQLite spend ledger, approval queue, audit log
+  cli.py             `dpop-demo serve | call | list-tools | mandate | approvals | audit`
 scenarios/           the seven scripts + run_all.py + _harness.py
 tests/               pytest
-docs/                DECISIONS.md · architecture.md · dpop-vs-bearer.md · threat-model.md · references.md
+docs/                DECISIONS.md · architecture.md · audit-log-schema.md · dpop-vs-bearer.md · threat-model.md · references.md
 ```
 
 For why it is built this way, and what each choice cost, see
@@ -177,6 +193,7 @@ For why it is built this way, and what each choice cost, see
 | `GUARD_MANDATE_DIR` | `.dev-keys/mandates` | one mandate per agent key, `<thumbprint>.jws` |
 | `GUARD_APPROVAL_TTL` | `900` | seconds for a person to approve and the agent to pay, together; never past the mandate's expiry |
 | `GUARD_LEDGER_PATH` | `guard-ledger.db` | SQLite record of payments and approval requests, used with the guard on or off; delete it to reset the demo |
+| `AUDIT_LOG_PATH` | `guard-audit.log` | signed decision log, used with the guard on or off; if you delete the ledger, move this file away too |
 | `DPOP_BASE_URL` | `http://127.0.0.1:$PORT` | overrides the token `aud` / proof `htu` base |
 
 ## Not production

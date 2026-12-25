@@ -7,7 +7,7 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
-from . import approvals
+from . import approvals, audit
 from .mandate import Mandate, MandateError, verify_mandate
 from .policy import APPROVAL_REQUIRED, Decision, Outcome
 
@@ -38,6 +38,7 @@ _MESSAGES = {
     approvals.INVALID: "The approval does not match this payment, so it was not used.",
     approvals.QUEUE_FULL: "Too many payments already wait for a person. This one was not added.",
     "spend_state_unavailable": "The payment ledger is unavailable. No new payment was confirmed.",
+    audit.UNAVAILABLE: "The decision could not be recorded. No new payment was confirmed.",
     "cart_unknown": "There is no such cart.",
     "cart_invalid": "The cart is not valid.",
     "cart_already_paid": "This cart has already been paid by another caller.",
