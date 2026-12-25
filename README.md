@@ -25,7 +25,7 @@ uv sync
 # run every scenario, boots its own server per scenario
 uv run python scenarios/run_all.py
 
-# unit tests (crypto / dpop / tokens, incl. an RFC 9449 known-answer)
+# tests (crypto / dpop / tokens incl. an RFC 9449 known-answer, the guard and its evaluation), about a minute
 uv run pytest -q
 
 # lint and formatting
@@ -104,7 +104,7 @@ merchants: `m1` Demo Books (5942), `m2` Demo Stationery (5943), `m3` Demo Casino
 - With the guard on or off, a cart is paid once. A repeat returns the first receipt.
 
 The names follow AP2 v0.2, but this is not an AP2 implementation. See decisions 7
-to 10 in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+to 11 in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 ### Approving a payment
 
@@ -154,6 +154,22 @@ uv run dpop-demo audit verify --head head.jws
 Lines cut off the end cannot be seen in the file alone. That is what the saved head is
 for. Format and limits: [`docs/audit-log-schema.md`](docs/audit-log-schema.md).
 
+### Measuring the guard
+
+`evals/` runs 51 scripted attacks and 51 purchases that a user would want through the
+real server, without a model or an API key. The set includes attacks that no rule here
+catches, and good purchases that the guard blocks.
+
+- [`evals/results.md`](evals/results.md) has the confusion table, the value at risk, the
+  known misses, guard latency, and reviewer load at different approval thresholds.
+- I wrote both the guard and the cases, so this measures the enforcement layer. It is
+  not a benchmark.
+- `pytest` repeats every case and fails if one ends differently than recorded.
+
+```bash
+uv run python evals/run.py     # about 3 minutes, rewrites results.md
+```
+
 ## Layout
 
 ```
@@ -171,6 +187,7 @@ src/aaif_ap2_demo/
   guard/             signed spending mandates, policy decision, SQLite spend ledger, approval queue, audit log
   cli.py             `dpop-demo serve | call | list-tools | mandate | approvals | audit`
 scenarios/           the seven scripts + run_all.py + _harness.py
+evals/               attack and purchase cases, runner, results.md
 tests/               pytest
 docs/                DECISIONS.md · architecture.md · audit-log-schema.md · dpop-vs-bearer.md · threat-model.md · references.md
 ```
