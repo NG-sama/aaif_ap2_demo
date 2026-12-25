@@ -9,6 +9,7 @@ tools via ``ctx.headers``). On failure it returns an RFC 9449-shaped ``401``.
 
 from __future__ import annotations
 
+import hmac
 import json
 from dataclasses import dataclass, field
 from typing import Any
@@ -75,7 +76,8 @@ class DpopAuthMiddleware:
             await self.app(scope, receive, send)
             return
 
-        headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+        # latin-1 maps every byte to one character, so a hostile header cannot raise here.
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         try:
             principal = self._authenticate(scope, headers)
         except AuthError as exc:
@@ -94,7 +96,11 @@ class DpopAuthMiddleware:
         scheme = scheme.lower()
 
         if self.settings.mode == "bearer":
-            if scheme != "bearer" or credential != self.settings.static_api_key:
+            # Constant-time, on bytes: compare_digest rejects non-ASCII str. encode("latin-1") restores
+            # the bytes as sent. This is hygiene only; a copied key still works.
+            presented = credential.encode("latin-1")
+            expected = self.settings.static_api_key.encode("utf-8")
+            if scheme != "bearer" or not hmac.compare_digest(presented, expected):
                 raise AuthError(ERR_INVALID_TOKEN, "bad or missing static bearer key")
             # Every caller collapses to the same identity: the core weakness.
             return {"auth": "bearer", "client_id": "static", "scope": "payments:read payments:write"}
@@ -105,6 +111,9 @@ class DpopAuthMiddleware:
         proof = headers.get("dpop")
         if not proof:
             raise AuthError(ERR_INVALID_DPOP_PROOF, "missing DPoP proof header")
+        if not credential.isascii():
+            # A JWT is ASCII by construction; token verification raises on anything else.
+            raise AuthError(ERR_INVALID_TOKEN, "access token is not ASCII")
 
         try:
             claims = verify_access_token(credential, audience=self.settings.mcp_url)
@@ -112,7 +121,6 @@ class DpopAuthMiddleware:
             raise AuthError(ERR_INVALID_TOKEN, str(exc)) from exc
 
         htu = self._reconstruct_url(scope, headers)
-        current_nonce = self.nonces.current()
         try:
             jkt = dpop.verify_proof(
                 proof,
@@ -121,15 +129,11 @@ class DpopAuthMiddleware:
                 replay_cache=self.replay_cache,
                 leeway=self.settings.proof_leeway,
                 expected_ath=crypto.access_token_hash(credential),
-                require_nonce=self.settings.require_nonce,
-                current_nonce=current_nonce,
+                accepts_nonce=self.nonces.accepts if self.settings.require_nonce else None,
             )
         except dpop.UseDPoPNonce as exc:
-            # Only challenge if the presented nonce is not one we still accept.
-            proof_nonce = _safe_proof_nonce(proof)
-            if self.settings.require_nonce and not self.nonces.accepts(proof_nonce):
-                raise AuthError(ERR_USE_DPOP_NONCE, str(exc), nonce=current_nonce) from exc
-            raise AuthError(ERR_INVALID_DPOP_PROOF, str(exc)) from exc
+            # Read the nonce now, not before the check: a rotation may have happened since.
+            raise AuthError(ERR_USE_DPOP_NONCE, str(exc), nonce=self.nonces.current()) from exc
         except dpop.DPoPError as exc:
             raise AuthError(exc.code, str(exc)) from exc
 
@@ -166,11 +170,3 @@ class DpopAuthMiddleware:
         body = json.dumps({"error": exc.code, "error_description": exc.description}).encode()
         await send({"type": "http.response.start", "status": 401, "headers": resp_headers})
         await send({"type": "http.response.body", "body": body})
-
-
-def _safe_proof_nonce(proof: str) -> str | None:
-    try:
-        _, payload = proof.split(".")[0], json.loads(crypto.b64u_decode(proof.split(".")[1]))
-        return payload.get("nonce")
-    except Exception:  # noqa: BLE001 - best-effort read of untrusted input
-        return None

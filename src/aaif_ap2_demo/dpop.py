@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import secrets
 import time
+from collections.abc import Callable
 from urllib.parse import urlsplit, urlunsplit
 
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -80,18 +81,24 @@ def verify_proof(
     now: float | None = None,
     leeway: int = 60,
     expected_ath: str | None = None,
-    require_nonce: bool = False,
-    current_nonce: str | None = None,
+    accepts_nonce: Callable[[object], bool] | None = None,
 ) -> str:
     """Validate a proof and return the caller's key thumbprint (``jkt``).
 
-    Raises ``UseDPoPNonce`` when a nonce is required but missing/stale, and
-    ``InvalidProof`` for every other failure.
+    ``accepts_nonce`` decides whether the proof's ``nonce`` claim is acceptable
+    (normally ``NonceManager.accepts``). Leave it out to not require a nonce.
+
+    Raises ``UseDPoPNonce`` when a nonce is required but missing, unknown or
+    stale, and ``InvalidProof`` for every other failure. The caller answers
+    ``UseDPoPNonce`` with a fresh ``DPoP-Nonce``.
     """
     now = time.time() if now is None else now
 
     # 1. Header shape + pull the client's public key out of the header.
-    header = crypto.peek_jws_header(compact)
+    try:
+        header = crypto.peek_jws_header(compact)
+    except crypto.JWSError as exc:
+        raise InvalidProof(str(exc)) from exc
     if header.get("typ") != PROOF_TYP:
         raise InvalidProof(f"typ must be {PROOF_TYP!r}")
     if header.get("alg") != crypto.JOSE_ALG:
@@ -107,30 +114,34 @@ def verify_proof(
     except (crypto.JWSError, ValueError) as exc:
         raise InvalidProof(f"bad proof signature: {exc}") from exc
 
-    # 3. Method / URI binding.
-    if str(claims.get("htm", "")).upper() != htm.upper():
+    # 3. Claim types, then method / URI binding.
+    for name in ("htm", "htu", "jti", "ath", "nonce"):
+        if name in claims and not isinstance(claims[name], str):
+            raise InvalidProof(f"{name} must be a string")
+    if claims.get("htm", "").upper() != htm.upper():
         raise InvalidProof("htm mismatch")
     if claims.get("htu") != normalize_htu(htu):
         raise InvalidProof("htu mismatch")
 
     # 4. Freshness + anti-replay.
     iat = claims.get("iat")
-    if not isinstance(iat, (int, float)) or abs(now - iat) > leeway:
+    if not crypto.is_numeric_date(iat) or abs(now - iat) > leeway:
         raise InvalidProof("iat outside acceptance window")
     jti = claims.get("jti")
-    if not isinstance(jti, str) or not jti:
+    if not jti:
         raise InvalidProof("missing jti")
     try:
         replay_cache.check_and_add(jti, now=now)
     except Exception as exc:  # ReplayError
-        raise InvalidProof(str(exc)) from exc
+        # The jti is not echoed: error text ends up in a response header.
+        raise InvalidProof("replayed jti") from exc
 
     # 5. Access-token binding (only when the request presents one).
     if expected_ath is not None and claims.get("ath") != expected_ath:
         raise InvalidProof("ath does not match the presented access token")
 
     # 6. Server nonce challenge (RFC 9449 section 8).
-    if require_nonce and claims.get("nonce") != current_nonce:
+    if accepts_nonce is not None and not accepts_nonce(claims.get("nonce")):
         raise UseDPoPNonce("missing or stale nonce")
 
     return crypto.jwk_thumbprint(jwk)

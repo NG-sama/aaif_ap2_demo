@@ -18,6 +18,7 @@ sys.path.insert(0, str(EVALS))
 import run
 from drift_eval import load_drift_cases
 from guard_eval import load_cases
+from sse_starlette.sse import AppStatus
 
 CASES = load_cases()[1]
 ATTACKS = [c for c in CASES if c["kind"] == "attack"]
@@ -34,6 +35,8 @@ def data():
         return asyncio.run(run.collect(sweep=False))
     finally:
         logging.disable(logging.NOTSET)
+        # Stopping a server sets this flag for the whole process, and no later test could stream.
+        AppStatus.should_exit = False
 
 
 @pytest.fixture(scope="module")
