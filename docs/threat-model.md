@@ -42,13 +42,19 @@ bounded, after-the-fact-provable record of who authorised what.
 | **Cart Mandate** — unchangeable "what you see is what you pay for" record | `create_cart` freezes line items and returns `items_hash`; `authorize_payment` refuses if `total > max_amount` and signs a receipt over the hash |
 | "who authorised it / does it match intent / who's accountable" | the receipt's `authorized_by.jkt` + `proof_of_possession` flag — verifiable against the AS-issued token's `cnf.jkt` |
 
-The prototype deliberately stops short of AP2 proper: no separate user vs. agent
-keys, no delegation chain, no payment-network settlement. It shows the
+The names above are from AP2 v0.1. The mandates in `guard/` use the v0.2 names and
+separate the user's key from the agent's, but the server does not enforce them yet.
+
+The prototype deliberately stops short of AP2 proper: no delegation chain and no
+payment-network settlement. It shows the
 *mechanism* (key-bound, short-lived, per-request-proven authority) that AP2,
 Okta Agent SSO, and the MCP identity roadmap all build on.
 
 ## Residual risk in the toy itself
 
+- The user's mandate key sits next to the agent's key in `.dev-keys/`. An agent
+  that can read that folder can sign its own limits. The split between the two
+  keys only holds when they live in different places.
 - PEM keys on disk in `.dev-keys/`; compromise of the client host = compromise
   of the key (DPoP protects the token in transit / at the RS, not a fully owned
   client).

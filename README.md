@@ -62,6 +62,23 @@ uv run dpop-demo call whoami --mode bearer --port 8080
 | 4 | `04_dpop_replayed_proof` | dpop | replayed proof → `401 invalid_dpop_proof` (jti replay); proof reused on another route → `htu` mismatch |
 | 5 | `05_dpop_token_expiry` | dpop | the same token stops working seconds later; re-mint to continue |
 
+## Spending mandates
+
+A mandate is a set of limits the user signs for one agent key. The server does not
+enforce mandates yet; for now you can create and check them. Amounts are in minor
+units, so `5000` is 50.00 USD.
+
+```bash
+uv run dpop-demo mandate create --currency USD --max 5000 \
+  --budget 20000 --frequency ON_DEMAND --payee "m1=Demo Books" \
+  --approval-above 2000 --block-mcc 7995 > .dev-keys/mandate.jws
+uv run dpop-demo mandate show .dev-keys/mandate.jws     # contents only, no check
+uv run dpop-demo mandate verify .dev-keys/mandate.jws   # signature, issuer, times, limits
+```
+
+The names follow AP2 v0.2, but this is not an AP2 implementation. See
+[decision 7](docs/DECISIONS.md) for the differences.
+
 ## Layout
 
 ```
@@ -75,7 +92,8 @@ src/aaif_ap2_demo/
   server.py          MCPServer + /token + /.well-known, wired into one ASGI app
   client_auth.py     httpx2.Auth: fresh proof per request, nonce retry
   mcp_client.py      connect over Streamable HTTP; raw_mcp_request for attacker probes
-  cli.py             `dpop-demo serve | call | list-tools`
+  guard/             signed spending mandates + the policy decision (not wired to the server yet)
+  cli.py             `dpop-demo serve | call | list-tools | mandate`
 scenarios/           the five scripts + run_all.py + _harness.py
 tests/               pytest
 docs/                DECISIONS.md · architecture.md · dpop-vs-bearer.md · threat-model.md · references.md

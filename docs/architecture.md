@@ -10,6 +10,7 @@ Everything runs in one process behind one ASGI app. The only moving parts are:
 | Crypto core | `crypto.py`, `dpop.py`, `tokens.py` | JWS/ES256, JWK + RFC 7638 thumbprint, DPoP proof create/verify, access-token mint/verify. Hand-rolled on `cryptography` so the wire format is visible. |
 | Replay cache / nonce | `replay_cache.py`, `nonce.py` | `jti` seen-set; rotating server `DPoP-Nonce`. |
 | Client | `client_auth.py`, `mcp_client.py` | `httpx2.Auth` implementations: fresh proof per request, automatic nonce retry. |
+| Spend guard (not wired in yet) | `guard/mandate.py`, `guard/policy.py` | Create and verify user-signed mandates; decide allow, needs approval or deny for one payment. |
 
 ```mermaid
 flowchart LR
