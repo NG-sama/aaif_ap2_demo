@@ -19,5 +19,10 @@ jobs:
     with:
       python-version: "3.13"
 
+  console:
+    uses: NG-sama/ci-workflows/.github/workflows/node-ci.yml@v1
+    with:
+      working-directory: console
+
   hygiene:
     uses: NG-sama/ci-workflows/.github/workflows/hygiene.yml@v1
