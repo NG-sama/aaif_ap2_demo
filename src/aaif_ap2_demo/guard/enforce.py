@@ -48,6 +48,11 @@ _MESSAGES = {
 }
 
 
+def is_thumbprint(value: Any) -> bool:
+    """A SHA-256 thumbprint is 43 base64url characters, so it is also a safe file name."""
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{43}", value) is not None
+
+
 def mandate_path(directory: Path, agent_jkt: str) -> Path:
     return directory / f"{agent_jkt}.jws"
 
@@ -59,8 +64,7 @@ def find_mandate(principal: dict[str, Any], *, directory: Path, trusted_issuers:
     ``cnf`` decides which key it is for.
     """
     jkt = principal.get("jkt")
-    # A SHA-256 thumbprint is 43 base64url characters, so it is also a safe file name.
-    if principal.get("auth") != "dpop" or not isinstance(jkt, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", jkt):
+    if principal.get("auth") != "dpop" or not is_thumbprint(jkt):
         raise MandateError(CALLER_KEY_UNPROVEN, "the caller proved no key")
     try:
         token = mandate_path(directory, jkt).read_text(encoding="ascii").strip()

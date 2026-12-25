@@ -68,7 +68,7 @@ merchants: `m1` Demo Books (5942), `m2` Demo Stationery (5943), `m3` Demo Casino
 - With the guard on or off, a cart is paid once. A repeat returns the first receipt.
 
 The names follow AP2 v0.2, but this is not an AP2 implementation. See decisions 7
-to 15 in [`DECISIONS.md`](./DECISIONS.md).
+to 16 in [`DECISIONS.md`](./DECISIONS.md).
 
 ## Approving a payment
 
@@ -101,6 +101,16 @@ Approving allows this one payment. Your other limits still apply when it is made
 
 The agent polls `payment_status`, or calls `authorize_payment` again. It has no tool
 that approves. One approval pays one cart, once, before the deadline.
+
+The key can also stay on another device. The person signs there, and the file is brought here:
+
+```bash
+uv run dpop-demo mandate install mandate.jws --trust <thumbprint shown on the device>
+uv run dpop-demo approvals submit statement.jws    # approves or denies, as the person signed
+```
+
+`submit` needs no key and does not trust the file. The statement must be signed by the key that signed the
+mandate, over the same facts that the ledger holds. The format is in decision 16.
 
 ## Checking what was decided
 

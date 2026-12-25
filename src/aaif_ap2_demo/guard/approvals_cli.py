@@ -1,4 +1,4 @@
-"""``dpop-demo approvals list | show | approve | deny``: where a person decides.
+"""``dpop-demo approvals list | show | approve | deny | submit``: where a person decides.
 
 The agent wrote the cart lines, so they may try to talk to the reader. Every such
 value is printed as quoted ASCII, shortened to fit on its own line. It cannot start
@@ -36,6 +36,8 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     approve.add_argument("--user-key", type=Path, default=USER_KEY_PATH, help="the key that signed the mandate")
     approve.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     deny = actions.add_parser("deny", help="refuse a request, or take back an unused approval")
+    submit = actions.add_parser("submit", help="take a decision that the person signed on another device")
+    submit.add_argument("file", type=argparse.FileType(encoding="ascii"), help="file with the statement, - for stdin")
     for p in (show, approve, deny):
         p.add_argument("approval_id")
 
@@ -45,7 +47,8 @@ def run(args: argparse.Namespace) -> None:
         path = load_settings().ledger_path
         if not path.exists():  # opening it would create an empty one and hide a wrong path
             raise ApprovalError(f"there is no ledger at {path}; set GUARD_LEDGER_PATH as the server does")
-        {"list": _list, "show": _show, "approve": _approve, "deny": _deny}[args.action](ApprovalQueue(path), args)
+        actions = {"list": _list, "show": _show, "approve": _approve, "deny": _deny, "submit": _submit}
+        actions[args.action](ApprovalQueue(path), args)
     except (OSError, ValueError, ArithmeticError, sqlite3.Error) as exc:
         sys.exit(f"error: {exc}")
 
@@ -84,6 +87,11 @@ def _approve(queue: ApprovalQueue, args: argparse.Namespace) -> None:
 def _deny(queue: ApprovalQueue, args: argparse.Namespace) -> None:
     queue.deny(args.approval_id)
     print(f"denied {args.approval_id}")
+
+
+def _submit(queue: ApprovalQueue, args: argparse.Namespace) -> None:
+    request = queue.submit(args.file.read().strip())
+    print(f"{request.state} {request.approval_id}")
 
 
 def describe(request: ApprovalRequest) -> str:

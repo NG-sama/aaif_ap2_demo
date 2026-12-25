@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS approvals (
     items_json   TEXT NOT NULL,     -- for display; must hash to items_hash
     reasons      TEXT NOT NULL,
     expires_at   INTEGER NOT NULL,
-    statement    TEXT               -- the signed approval
+    statement    TEXT               -- the signed decision, if there is one
 ) STRICT;
 CREATE INDEX IF NOT EXISTS approvals_by_cart ON approvals (cart_id);
 """
@@ -155,7 +155,8 @@ def resolve(
         return decision, found.approval_id
     if found.state is not State.APPROVED:
         return _deny(INVALID, f"the approval is {found.state}"), found.approval_id
-    if problem := _statement_problem(found, facts, mandate, now):
+    # The mandate is already verified, so its issuer is trusted and is not the agent.
+    if problem := _statement_problem(found.statement, "approve", found.approval_id, facts, mandate.issuer_jkt, now):
         return _deny(INVALID, problem), found.approval_id
     db.execute("UPDATE approvals SET state = 'consumed' WHERE approval_id = ?", (found.approval_id,))
     return Decision(Outcome.ALLOW), found.approval_id
@@ -190,25 +191,26 @@ def _open_request(
     return decision, row["approval_id"]
 
 
-def _statement_problem(request: ApprovalRequest, facts: Facts, mandate: Mandate, now: int) -> str | None:
-    """Why the signed approval does not cover this payment, or None if it does."""
+def _statement_problem(
+    statement: str | None, decision: str, approval_id: str, facts: Facts, issuer_jkt: str, now: int
+) -> str | None:
+    """Why the signed statement does not decide this payment, or None if it does."""
     try:
-        payload, signer_jkt = check_signature(request.statement, typ=JWS_TYP)
+        payload, signer_jkt = check_signature(statement, typ=JWS_TYP)
     except MandateError as exc:
         return f"unusable statement ({exc})"
-    # The mandate is already verified, so its issuer is trusted and is not the agent.
-    if signer_jkt != mandate.issuer_jkt:
+    if signer_jkt != issuer_jkt:
         return "not signed by the key that signed the mandate"
     if not isinstance(payload, dict) or type(payload.get("exp")) is not int or now >= payload["exp"]:
-        return "the signed approval has expired"
+        return "the signed statement has expired"
     signed = {k: v for k, v in payload.items() if k not in ("iat", "exp")}
-    if signed != _claims(request.approval_id, signer_jkt, facts):
+    if signed != _claims(approval_id, signer_jkt, facts, decision):
         return "the signed facts are not this payment"
     return None
 
 
-def _claims(approval_id: str, issuer_jkt: str, facts: Facts) -> dict[str, Any]:
-    return {"jti": approval_id, "iss": issuer_jkt, "decision": "approve", **asdict(facts)}
+def _claims(approval_id: str, issuer_jkt: str, facts: Facts, decision: str = "approve") -> dict[str, Any]:
+    return {"jti": approval_id, "iss": issuer_jkt, "decision": decision, **asdict(facts)}
 
 
 def _deny(code: str, detail: str) -> Decision:
@@ -258,6 +260,31 @@ class ApprovalQueue:
         self._move(
             request.approval_id, (State.PENDING,), State.APPROVED, now, crypto.jws_sign(header, payload, user_key)
         )
+
+    def submit(self, statement: str, now: int | None = None) -> ApprovalRequest:
+        """Take a decision that the person signed on another device, and return the request it decided.
+
+        Whoever carries the statement here needs no trust. It counts only if the key that
+        signed the mandate also signed it, over exactly the facts this ledger holds.
+        """
+        now = int(time.time()) if now is None else now
+        try:
+            payload, _ = check_signature(statement, typ=JWS_TYP)
+        except MandateError as exc:
+            raise ApprovalError(f"unusable statement ({exc})") from exc
+        claims = payload if isinstance(payload, dict) else {}
+        request, decision = self.get(claims.get("jti"), now), claims.get("decision")
+        if decision not in ("approve", "deny"):
+            raise ApprovalError("the statement neither approves nor denies")
+        problem = _statement_problem(statement, decision, request.approval_id, request.facts, request.issuer_jkt, now)
+        if problem:
+            raise ApprovalError(problem)
+        if decision == "approve":
+            request.items()  # raises if the stored lines are not the ones that were signed
+            self._move(request.approval_id, (State.PENDING,), State.APPROVED, now, statement)
+        else:
+            self._move(request.approval_id, (State.PENDING, State.APPROVED), State.DENIED, now, statement)
+        return self.get(request.approval_id, now)
 
     def deny(self, approval_id: str, now: int | None = None) -> None:
         """Refuse a request, or take back an approval that has not been used."""
