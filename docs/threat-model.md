@@ -110,8 +110,9 @@ There is no payment network, credential provider or settlement. Decision 7 in
   server with that key could rewrite those lines.
 - An approval is only as good as the reading. A person can still be persuaded by an
   honest-looking cart, and `approvals approve --yes` skips the question.
-- The approval threshold looks at one payment at a time. Several payments below it need
-  no person, and only the total budget limits them.
+- Without `period_seconds`, the approval threshold looks at one payment at a time. Several
+  payments below it need no person, and only the total budget limits them. With a period, the
+  agent can still spend up to the threshold in each period without a person.
 - The agent states item prices, so the guard limits how much is paid, not whether
   the price is fair.
 - PEM keys on disk in `.dev-keys/`; compromise of the client host = compromise

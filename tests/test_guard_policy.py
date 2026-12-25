@@ -34,8 +34,8 @@ def window(**over):
     return {"type": "payment.execution_date", **over}
 
 
-def approval(above=2000, currency="USD"):
-    return {"type": "x-aaif-demo.approval_threshold", "currency": currency, "above": above}
+def approval(above=2000, currency="USD", **over):
+    return {"type": "x-aaif-demo.approval_threshold", "currency": currency, "above": above, **over}
 
 
 def blocked(*codes):
@@ -241,7 +241,39 @@ def test_missing_spend_state_denies():
         SpendState(uses=1, last_used_at=None),
         SpendState(uses=0, last_used_at=NOW),
         SpendState(spent_minor=5),
+        SpendState(100, 1, NOW, unapproved=((NOW, 101),)),
+        SpendState(100, 1, NOW, unapproved=((NOW, -1),)),
     ],
 )
 def test_inconsistent_spend_state_denies(state):
     assert "spend_state_invalid" in codes(decide([cap(), budget(), recur()], state=state))
+
+
+# --- the approval threshold over a period ----------------------------------- #
+@pytest.mark.parametrize(
+    ("unapproved", "amount", "expected"),
+    [
+        ((), 2000, []),
+        (((NOW - 1, 1500),), 500, []),
+        (((NOW - 1, 1500),), 501, ["approval_required"]),
+        (((NOW - DAY + 1, 1500),), 501, ["approval_required"]),
+        (((NOW - DAY, 1500),), 501, []),  # exactly one period ago no longer counts
+        (((NOW + 60, 1500),), 501, ["approval_required"]),  # the clock stepped back
+        (((NOW - 2, 900), (NOW - 1, 900)), 201, ["approval_required"]),
+    ],
+)
+def test_the_threshold_covers_unapproved_spending_in_the_period(unapproved, amount, expected):
+    # 3000 more was approved, so it is spent but does not count toward the threshold.
+    state = SpendState(3000 + sum(a for _, a in unapproved), 1 + len(unapproved), NOW - 1, unapproved)
+    limits = [cap(), budget(), recur(), approval(period_seconds=DAY)]
+    assert codes(decide(limits, state=state, amount_minor=amount)) == expected
+
+
+def test_without_a_period_the_threshold_covers_one_payment():
+    state = SpendState(1500, 1, NOW - 1, ((NOW - 1, 1500),))
+    assert decide([cap(), budget(), recur(), approval()], state=state, amount_minor=2000).outcome is ALLOW
+
+
+@pytest.mark.parametrize("period", [0, -1, True, 1.5, "86400", None, 31 * DAY + 1])
+def test_a_period_that_cannot_be_enforced_denies(period):
+    assert codes(decide([cap(), approval(period_seconds=period)])) == ["constraint_malformed"]

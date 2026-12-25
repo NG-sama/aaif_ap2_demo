@@ -184,3 +184,14 @@ def test_cli_create_refuses_bad_limits_before_making_a_key(tmp_path):
         cli.main(["mandate", "create", *args])
     assert "constraint_malformed" in str(exc.value)
     assert not user.exists()
+
+
+def test_cli_create_signs_an_approval_period(tmp_path, capsys):
+    args = ["--user-key", tmp_path / "user.pem", f"--agent-jkt={AGENT_JKT}", "--currency", "USD", "--max", 5000]
+    path = tmp_path / "m.jws"
+    path.write_text(_run_cli(capsys, "create", *args, "--approval-above", 2000, "--approval-period", 86400))
+    shown = json.loads(_run_cli(capsys, "show", path))
+    assert shown["claims"]["constraints"][-1]["period_seconds"] == 86400
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["mandate", "create", *map(str, args), "--approval-period", "86400"])
+    assert "--approval-above" in str(exc.value)

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .policy import Decision, Outcome, Reason, SpendState
+from .policy import MAX_APPROVAL_PERIOD_SECONDS, Decision, Outcome, Reason, SpendState
 
 LOCK_TIMEOUT_SECONDS = 5
 
@@ -75,8 +75,9 @@ class Ledger:
         """Decide and record one payment atomically. Only an ALLOW is recorded as paid.
 
         ``resolve`` consults the approval queue in the same transaction, so an
-        approval is used up if and only if its payment is recorded. It is called only
-        for NEEDS_APPROVAL, so an approval cannot lift a hard deny.
+        approval is used up if and only if its payment is recorded. It is not called
+        for DENY, so an approval cannot lift a hard deny. It is called for ALLOW too,
+        because a cart that a person denied must stay denied.
 
         ``record`` writes the audit line just before COMMIT. If it raises, nothing is
         paid. A crash after it leaves a line without a payment, never the reverse.
@@ -87,9 +88,9 @@ class Ledger:
             if earlier := _earlier(db, payment.cart_id, payment.payer):
                 return record(earlier)
             now = int(time.time())  # read after any wait for the lock
-            decision = decide(_spend_state(db, payment.mandate_id), now)
+            decision = decide(_spend_state(db, payment.mandate_id, now), now)
             approval_id = None
-            if decision.outcome is Outcome.NEEDS_APPROVAL and resolve is not None:
+            if decision.outcome is not Outcome.DENY and resolve is not None:
                 decision, approval_id = resolve(db, decision, now)
             if decision.outcome is not Outcome.ALLOW:
                 refused = record(Settlement(decision, approval_id=approval_id, mandate_id=payment.mandate_id))
@@ -111,7 +112,7 @@ class Ledger:
 
     def spend_state(self, mandate_id: str) -> SpendState:
         with closing(connect(self._path)) as db:
-            return _spend_state(db, mandate_id)
+            return _spend_state(db, mandate_id, int(time.time()))
 
     def decision_ids(self) -> list[str | None]:
         """The audit decision behind every payment. None if it was paid before there was an audit log."""
@@ -147,9 +148,14 @@ def _earlier(db: sqlite3.Connection, cart_id: str, payer: str) -> Settlement | N
     )
 
 
-def _spend_state(db: sqlite3.Connection, mandate_id: str | None) -> SpendState:
+def _spend_state(db: sqlite3.Connection, mandate_id: str | None, now: int) -> SpendState:
     spent, uses, last = db.execute(
         "SELECT COALESCE(SUM(amount_minor), 0), COUNT(*), MAX(paid_at) FROM payments WHERE mandate_id = ?",
         (mandate_id,),
     ).fetchone()
-    return SpendState(spent_minor=spent, uses=uses, last_used_at=last)
+    unapproved = db.execute(
+        "SELECT paid_at, amount_minor FROM payments WHERE mandate_id = ? AND paid_at > ? "
+        "AND json_extract(receipt, '$.receipt.approval_id') IS NULL",
+        (mandate_id, now - MAX_APPROVAL_PERIOD_SECONDS),
+    ).fetchall()
+    return SpendState(spent_minor=spent, uses=uses, last_used_at=last, unapproved=tuple(unapproved))

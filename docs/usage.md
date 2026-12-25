@@ -35,10 +35,14 @@ else. Amounts are in minor units, so `5000` is 50.00 USD.
 ```bash
 uv run dpop-demo mandate create --currency USD --max 5000 \
   --budget 20000 --frequency ON_DEMAND --payee "m1=Demo Books" \
-  --approval-above 2000 --block-mcc 7995 > .dev-keys/mandate.jws
+  --approval-above 2000 --approval-period 86400 --block-mcc 7995 > .dev-keys/mandate.jws
 uv run dpop-demo mandate show .dev-keys/mandate.jws     # contents only, no check
 uv run dpop-demo mandate verify .dev-keys/mandate.jws   # signature, issuer, times, limits
 ```
+
+`--approval-period 86400` makes the threshold cover 24 hours: a payment waits if it and the
+unapproved payments of the last 24 hours are above 20.00 together. Without it, the threshold looks
+at one payment at a time.
 
 To enforce it, add `--install`. That writes the mandate where the server looks for
 this agent key, and prints the `GUARD_TRUSTED_ISSUERS` value that trusts your key:
@@ -64,11 +68,11 @@ merchants: `m1` Demo Books (5942), `m2` Demo Stationery (5943), `m3` Demo Casino
 - With the guard on or off, a cart is paid once. A repeat returns the first receipt.
 
 The names follow AP2 v0.2, but this is not an AP2 implementation. See decisions 7
-to 11 in [`DECISIONS.md`](./DECISIONS.md).
+to 14 in [`DECISIONS.md`](./DECISIONS.md).
 
 ## Approving a payment
 
-A payment above `--approval-above` waits in a queue. The person decides from a
+A payment above `--approval-above`, alone or together with others in the period, waits in a queue. The person decides from a
 terminal on the server's host, with the key that signed the mandate:
 
 ```bash

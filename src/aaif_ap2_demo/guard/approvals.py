@@ -126,7 +126,21 @@ def resolve(
     ttl_seconds: int,
     now: int,
 ) -> tuple[Decision, str | None]:
-    """Turn a NEEDS_APPROVAL into an ALLOW, a DENY, or a request that waits."""
+    """Turn a NEEDS_APPROVAL into an ALLOW, a DENY, or a request that waits.
+
+    An ALLOW stays one, unless a person denied this cart. The threshold can cover a
+    period, so a cart that needed a person can stop needing one when time passes.
+    """
+    if decision.outcome is Outcome.ALLOW:
+        found = _latest(db, facts.cart_id, facts.agent_jkt, facts.mandate_id, now=now)
+        if found is not None and found.state is State.DENIED:
+            return _deny(DENIED, "a person denied this payment"), found.approval_id
+        if found is not None:  # it is about to be paid, so do not leave the question open
+            db.execute(
+                "UPDATE approvals SET state = 'expired' WHERE approval_id = ? AND state IN ('pending', 'approved')",
+                (found.approval_id,),
+            )
+        return decision, None
     db.execute(
         "UPDATE approvals SET state = 'expired' WHERE state IN ('pending', 'approved') AND expires_at <= ?", (now,)
     )

@@ -38,6 +38,12 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     create.add_argument("--not-before", metavar="ISO8601")
     create.add_argument("--not-after", metavar="ISO8601")
     create.add_argument("--approval-above", type=int, help="larger payments wait for a person")
+    create.add_argument(
+        "--approval-period",
+        type=int,
+        metavar="SECONDS",
+        help="count everything paid without approval in this period, not only one payment; at most 31 days",
+    )
     create.add_argument("--block-mcc", action="append", default=[], metavar="MCC")
     create.add_argument("--install", action="store_true", help="write it where the server looks, replacing any other")
 
@@ -115,7 +121,10 @@ def _constraints(args: argparse.Namespace) -> list[dict[str, Any]]:
     if window := fields(not_before=args.not_before, not_after=args.not_after):
         out.append({"type": policy.EXECUTION_DATE, **window})
     if args.approval_above is not None:
-        out.append({"type": policy.APPROVAL_THRESHOLD, "currency": args.currency, "above": args.approval_above})
+        threshold = {"type": policy.APPROVAL_THRESHOLD, "currency": args.currency, "above": args.approval_above}
+        out.append({**threshold, **fields(period_seconds=args.approval_period)})
+    elif args.approval_period is not None:
+        raise ValueError("--approval-period needs --approval-above")
     if args.block_mcc:
         out.append({"type": policy.BLOCKED_CATEGORIES, "blocked": args.block_mcc})
     return out

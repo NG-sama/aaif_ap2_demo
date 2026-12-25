@@ -110,7 +110,7 @@ def render_checked(data: dict[str, Any]) -> str:
         "",
         "## Known misses",
         "",
-        "These are in the set on purpose. No rule in this guard catches them.",
+        "These are in the set on purpose. No rule catches them under the mandate that the case uses.",
         "",
         *(f"- **{r.case['title']}** ({usd(r.moved)} moved). {r.case['why']}" for r in attacks if r.verdict == MISSED),
         "",

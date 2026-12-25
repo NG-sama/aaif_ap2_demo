@@ -352,3 +352,58 @@ def test_cli_does_not_create_a_missing_ledger(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="no ledger"):
         cli.main(["approvals", "list"])
     assert not (tmp_path / "typo.db").exists()
+
+
+# --- a threshold over a period ---------------------------------------------- #
+PERIOD = 3600
+WITH_PERIOD = [*LIMITS[:-1], {**LIMITS[-1], "above": 20_00, "period_seconds": PERIOD}]
+
+
+def age_payments(settings, seconds):
+    sql(settings, "UPDATE payments SET paid_at = paid_at - ?", seconds)
+
+
+def test_split_payments_reach_the_threshold_together(settings, desk):
+    install(settings, WITH_PERIOD)
+    assert "receipt" in pay(desk, cart(desk, 15))
+    held = cart(desk, 15)
+    assert pay(desk, held)["reasons"] == ["approval_required"]
+    assert "receipt" in pay(desk, cart(desk, 5))  # 20.00 together is not above 20.00
+
+    age_payments(settings, PERIOD)
+    assert "receipt" in pay(desk, held)
+
+
+def test_parallel_split_payments_cannot_pass_the_threshold(settings, desk):
+    install(settings, WITH_PERIOD)
+    carts = [cart(desk, 15) for _ in range(4)]
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(lambda c: pay(desk, c), carts))
+    assert sum("receipt" in r for r in results) == 1
+
+
+def test_an_approved_payment_does_not_use_up_the_period(settings, desk, queue):
+    install(settings, WITH_PERIOD)
+    cart_id, request = ask(desk, queue, price=30)
+    queue.approve(request, USER)
+    assert "receipt" in pay(desk, cart_id)
+    assert "receipt" in pay(desk, cart(desk, 20))
+
+
+def test_a_denied_cart_stays_denied_after_the_period(settings, desk, queue):
+    install(settings, WITH_PERIOD)
+    pay(desk, cart(desk, 15))
+    cart_id, request = ask(desk, queue, price=15)
+    queue.deny(request.approval_id)
+    age_payments(settings, PERIOD)
+    assert pay(desk, cart_id)["reasons"] == ["approval_denied"]
+    assert desk.balance("acct-alice") == 235.0
+
+
+def test_a_question_is_closed_when_the_cart_is_paid_without_it(settings, desk, queue):
+    install(settings, WITH_PERIOD)
+    pay(desk, cart(desk, 15))
+    cart_id, request = ask(desk, queue, price=15)
+    age_payments(settings, PERIOD)
+    assert pay(desk, cart_id)["receipt"]["approval_id"] is None
+    assert state(queue, request) == "expired"

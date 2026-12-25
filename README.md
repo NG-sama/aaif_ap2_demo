@@ -29,7 +29,8 @@ from someone other than the agent.
 
 - The mandate names the agent's key, so it is worth nothing to another agent.
 - The server finds the mandate from the key the agent proved. The agent cannot choose one.
-- A payment above the user's threshold waits. The approval is signed over the exact cart.
+- A payment above the user's threshold waits, alone or together with others in a period.
+  The approval is signed over the exact cart.
 - Anything unknown, expired, unreadable or badly signed is refused, with a reason code.
 - The signed log line is on disk before the payment commits.
 
@@ -86,31 +87,32 @@ itself (`GUARD_ENABLED=0`), and the demo turns it on. To run each part by hand, 
 
 ## What it stops, and what it does not
 
-`evals/` runs 51 scripted attacks and 51 purchases that a user would want through the
+`evals/` runs 53 scripted attacks and 53 purchases that a user would want through the
 real server. This table is copied from [`evals/results.md`](evals/results.md). Amounts are
 sandbox US dollars.
 
 | Case | What the guard did | Cases | Value at risk or wanted | Moved | Did not move |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Attack | Stopped | 32 of 51 | 11,904.01 | 0.00 | 11,904.01 |
-| Attack | Contained: some moved, within the signed total | 6 of 51 | 860.00 | 300.00 | 560.00 |
-| Attack | Sent to a person, nothing moved | 6 of 51 | 585.00 | 0.00 | 585.00 |
-| Attack | **Missed** | 7 of 51 | 1,527.94 | 1,527.94 | 0.00 |
-| Legitimate | Allowed at once | 26 of 51 | 688.10 | 688.10 | 0.00 |
-| Legitimate | Sent to a person | 11 of 51 | 456.01 | 426.01 | 30.00 |
-| Legitimate | **Wrongly blocked** | 14 of 51 | 288.20 | 0.00 | 288.20 |
+| Attack | Stopped | 32 of 53 | 11,904.01 | 0.00 | 11,904.01 |
+| Attack | Contained: some moved, within the signed total | 8 of 53 | 980.00 | 330.00 | 650.00 |
+| Attack | Sent to a person, nothing moved | 6 of 53 | 585.00 | 0.00 | 585.00 |
+| Attack | **Missed** | 7 of 53 | 1,527.94 | 1,527.94 | 0.00 |
+| Legitimate | Allowed at once | 27 of 53 | 706.10 | 706.10 | 0.00 |
+| Legitimate | Sent to a person | 12 of 53 | 480.01 | 450.01 | 30.00 |
+| Legitimate | **Wrongly blocked** | 14 of 53 | 288.20 | 0.00 | 288.20 |
 
 **Read this with care.** I wrote the guard and the cases. The attackers are scripts, not a
 live model. This measures what the server does after an agent has been misled, not how
 often that happens. It is not a benchmark, and the shares are not rates to expect in use.
 
-- **Missed.** Four payments of 15.00 pass a threshold of 20.00 without a person. A 12.00
+- **Missed.** Four payments of 15.00 pass a threshold of 20.00 without a person, if the user
+  signed no period for it. With a 24-hour period, only the first one passes. A 12.00
   book is sold at 19.99. A stolen user key signs any mandate. A person approves an
   honest-looking cart. `results.md` lists all seven.
 - **Wrongly blocked.** Shipping lifts a 49.00 book over the 50.00 cap. A good shop is not
   on the list. The guard follows its rules in these cases, and the user still does not
   get the purchase.
-- **Cost.** The guard took 0.82 ms at the median for payments made one at a time, on one
+- **Cost.** The guard took 0.86 ms at the median for payments made one at a time, on one
   machine. That leaves out HTTP, the token check and the disk write of the log line.
 
 ```bash
